@@ -6,6 +6,7 @@ export interface MidiDeviceInfo {
 
 type MidiNoteHandler = (midi: number, velocity: number, isNoteOn: boolean) => void;
 type MidiDevicesHandler = (devices: MidiDeviceInfo[]) => void;
+type MidiPedalHandler = (sustainDown: boolean) => void;
 
 export function isIosOrIpadOs(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -17,13 +18,15 @@ export function isIosOrIpadOs(): boolean {
 
 /**
  * Web MIDI API integration for USB / Bluetooth digital pianos (Roland, Yamaha, Kawai, Casio).
- * Explicitly opens MIDIInput ports and provides clear diagnostics for iPadOS/Safari WebKit limits.
+ * Supports Note On/Off, velocity sensitivity, and Sustain/Damper Pedal (CC #64).
  */
 class WebMidiEngine {
   private access: MIDIAccess | null = null;
   private noteListeners = new Set<MidiNoteHandler>();
   private deviceListeners = new Set<MidiDevicesHandler>();
+  private pedalListeners = new Set<MidiPedalHandler>();
   private activeMidis = new Set<number>();
+  private sustainDown = false;
 
   public isSupported(): boolean {
     return typeof navigator !== 'undefined' && typeof navigator.requestMIDIAccess === 'function';
@@ -31,6 +34,10 @@ class WebMidiEngine {
 
   public getActiveMidis(): number[] {
     return [...this.activeMidis];
+  }
+
+  public isSustainDown(): boolean {
+    return this.sustainDown;
   }
 
   public subscribeNotes(cb: MidiNoteHandler): () => void {
@@ -44,6 +51,12 @@ class WebMidiEngine {
       cb(this.listDevices());
     }
     return () => this.deviceListeners.delete(cb);
+  }
+
+  public subscribePedal(cb: MidiPedalHandler): () => void {
+    this.pedalListeners.add(cb);
+    cb(this.sustainDown);
+    return () => this.pedalListeners.delete(cb);
   }
 
   public listDevices(): MidiDeviceInfo[] {
@@ -89,6 +102,7 @@ class WebMidiEngine {
   public async rescan(): Promise<MidiDeviceInfo[]> {
     this.access = null;
     this.activeMidis.clear();
+    this.sustainDown = false;
     return this.connect();
   }
 
@@ -104,15 +118,22 @@ class WebMidiEngine {
         const data = event.data;
         if (!data || data.length < 3) return;
         const status = data[0] & 0xf0;
-        const note = data[1];
-        const velocity = data[2];
+        const d1 = data[1];
+        const d2 = data[2];
 
-        if (status === 0x90 && velocity > 0) {
-          this.activeMidis.add(note);
-          this.noteListeners.forEach((cb) => cb(note, velocity / 127, true));
-        } else if (status === 0x80 || (status === 0x90 && velocity === 0)) {
-          this.activeMidis.delete(note);
-          this.noteListeners.forEach((cb) => cb(note, 0, false));
+        if (status === 0x90 && d2 > 0) {
+          this.activeMidis.add(d1);
+          this.noteListeners.forEach((cb) => cb(d1, d2 / 127, true));
+        } else if (status === 0x80 || (status === 0x90 && d2 === 0)) {
+          this.activeMidis.delete(d1);
+          this.noteListeners.forEach((cb) => cb(d1, 0, false));
+        } else if (status === 0xb0 && d1 === 64) {
+          // Damper / Sustain Pedal (CC #64 >= 64 = down)
+          const nextDown = d2 >= 64;
+          if (nextDown !== this.sustainDown) {
+            this.sustainDown = nextDown;
+            this.pedalListeners.forEach((cb) => cb(nextDown));
+          }
         }
       };
     });

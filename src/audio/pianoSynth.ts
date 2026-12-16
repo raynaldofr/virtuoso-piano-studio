@@ -14,6 +14,8 @@ class AcousticPianoSynth {
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private activeVoices = new Map<number, ActiveVoice>();
+  private sustainPedalDown = false;
+  private sustainedReleases = new Set<number>();
   private volume = 0.72;
   private muted = false;
 
@@ -191,7 +193,25 @@ class AcousticPianoSynth {
     }, Math.max(60, autoStopSec * 1000));
   }
 
+  public setSustainPedal(down: boolean): void {
+    this.sustainPedalDown = down;
+    if (!down) {
+      for (const midi of this.sustainedReleases) {
+        const voice = this.activeVoices.get(midi);
+        if (voice) {
+          voice.stop(0.22);
+          this.activeVoices.delete(midi);
+        }
+      }
+      this.sustainedReleases.clear();
+    }
+  }
+
   public releaseNote(midi: number): void {
+    if (this.sustainPedalDown) {
+      this.sustainedReleases.add(midi);
+      return;
+    }
     const voice = this.activeVoices.get(midi);
     if (voice) {
       voice.stop(0.18);
@@ -200,6 +220,8 @@ class AcousticPianoSynth {
   }
 
   public stopAll(): void {
+    this.sustainPedalDown = false;
+    this.sustainedReleases.clear();
     for (const voice of this.activeVoices.values()) {
       voice.stop(0.08);
     }

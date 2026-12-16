@@ -183,18 +183,41 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
         ctx.lineWidth = isActive ? 1.8 : 1;
         ctx.stroke();
 
-        // Note label & finger inside falling bar if tall enough
-        if (barH >= 20 && w >= 18 && !isMutedHand) {
-          ctx.fillStyle = '#fffdf9';
+        // Show BOTH crisp finger circle badge (1-5) AND note name inside falling bar
+        if (barH >= 20 && w >= 16 && !isMutedHand) {
           ctx.textAlign = 'center';
-          ctx.font = '700 10px "JetBrains Mono", monospace';
-          const text = showNoteNames
-            ? midiToNoteName(note.midi)
-            : note.finger
-              ? String(note.finger)
-              : '';
-          if (text) {
-            ctx.fillText(text, x + w / 2, bottomY - 7);
+          if (note.finger && barH >= 34 && w >= 22) {
+            // Finger pill circle at bottom edge + note name above it
+            const cy = bottomY - 11;
+            ctx.fillStyle = 'rgba(20, 17, 15, 0.55)';
+            ctx.beginPath();
+            ctx.arc(x + w / 2, cy, 7.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fffdf9';
+            ctx.font = '700 9.5px "JetBrains Mono", monospace';
+            ctx.fillText(String(note.finger), x + w / 2, cy + 3.2);
+
+            if (showNoteNames) {
+              ctx.font = '700 9px "JetBrains Mono", monospace';
+              ctx.fillStyle = 'rgba(255, 253, 249, 0.92)';
+              ctx.fillText(midiToNoteName(note.midi), x + w / 2, cy - 12);
+            }
+          } else {
+            ctx.fillStyle = '#fffdf9';
+            ctx.font = '700 10px "JetBrains Mono", monospace';
+            const text =
+              note.finger && !showNoteNames
+                ? String(note.finger)
+                : showNoteNames && note.finger && w >= 30
+                  ? `${midiToNoteName(note.midi)}·${note.finger}`
+                  : showNoteNames
+                    ? midiToNoteName(note.midi)
+                    : note.finger
+                      ? String(note.finger)
+                      : '';
+            if (text) {
+              ctx.fillText(text, x + w / 2, bottomY - 7);
+            }
           }
         }
 

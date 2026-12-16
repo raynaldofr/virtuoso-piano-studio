@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Lock, Play, Star } from 'lucide-react';
-import { LESSONS } from '../data/curriculum';
+import { ALL_PLAYABLE_LESSONS } from '../data/curriculum';
 import { Lesson, LessonProgressRecord } from '../types/music';
 
 interface SongsLibraryViewProps {
@@ -10,7 +10,7 @@ interface SongsLibraryViewProps {
   onStartLesson: (lesson: Lesson) => void;
 }
 
-const DIFFICULTIES = ['Semua', 'Pemula', 'Dasar', 'Menengah', 'Lanjutan', 'Mahir'] as const;
+const DIFFICULTIES = ['Semua', 'Mode Bebas (Anime & Pop)', 'Pemula', 'Dasar', 'Menengah', 'Lanjutan', 'Mahir'] as const;
 
 export const SongsLibraryView: React.FC<SongsLibraryViewProps> = ({
   progressMap,
@@ -23,8 +23,12 @@ export const SongsLibraryView: React.FC<SongsLibraryViewProps> = ({
   const [handsFilter, setHandsFilter] = useState<'all' | 'one' | 'both'>('all');
 
   const songs = useMemo(() => {
-    return LESSONS.filter((l) => l.isSong).filter((song) => {
-      if (difficulty !== 'Semua' && song.difficultyLabel !== difficulty) return false;
+    return ALL_PLAYABLE_LESSONS.filter((l) => l.isSong).filter((song) => {
+      if (difficulty === 'Mode Bebas (Anime & Pop)') {
+        if (!song.isFreePlaySong) return false;
+      } else if (difficulty !== 'Semua' && song.difficultyLabel !== difficulty) {
+        return false;
+      }
       if (handsFilter === 'one' && song.hands === 'both') return false;
       if (handsFilter === 'both' && song.hands !== 'both') return false;
       if (search.trim()) {
@@ -32,7 +36,8 @@ export const SongsLibraryView: React.FC<SongsLibraryViewProps> = ({
         return (
           song.title.toLowerCase().includes(q) ||
           song.composer.toLowerCase().includes(q) ||
-          song.category.toLowerCase().includes(q)
+          song.category.toLowerCase().includes(q) ||
+          (song.styleTag || '').toLowerCase().includes(q)
         );
       }
       return true;
@@ -47,8 +52,8 @@ export const SongsLibraryView: React.FC<SongsLibraryViewProps> = ({
             Perpustakaan Lagu Terpandu
           </h1>
           <p className="section-sub">
-            Mainkan lagu populer, Nusantara, klasik abadi, hingga progresi Jazz dengan panduan not
-            balok & falling notes interaktif.
+            Mainkan lagu Studio Ghibli, Anime, Taylor Swift, Two Birds on a Wire, Nusantara, klasik
+            abadi, hingga Jazz dengan panduan posisi jari & tangan real-time.
           </p>
         </div>
       </div>
@@ -58,7 +63,7 @@ export const SongsLibraryView: React.FC<SongsLibraryViewProps> = ({
           type="search"
           id="songs-search-input"
           className="search-input"
-          placeholder="Cari judul lagu, komposer, atau genre..."
+          placeholder="Cari Ghibli, Taylor Swift, Two Birds, Anime, Beethoven..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -87,7 +92,8 @@ export const SongsLibraryView: React.FC<SongsLibraryViewProps> = ({
         {songs.map((song) => {
           const rec = progressMap[song.id];
           const stars = rec?.stars ?? 0;
-          const accessible = freeAccessMode || song.levelNumber <= unlockedLevel;
+          const accessible =
+            Boolean(song.isFreePlaySong) || freeAccessMode || song.levelNumber <= unlockedLevel;
 
           return (
             <button
@@ -100,7 +106,9 @@ export const SongsLibraryView: React.FC<SongsLibraryViewProps> = ({
               <div>
                 <div className="lesson-card-top">
                   <span className="lesson-type-tag song">
-                    Level {song.levelNumber} · {song.difficultyLabel}
+                    {song.isFreePlaySong
+                      ? `★ Mode Bebas · ${song.styleTag || song.difficultyLabel}`
+                      : `Level ${song.levelNumber} · ${song.difficultyLabel}`}
                   </span>
                   {accessible ? (
                     <Play size={15} color="var(--accent-brass)" />

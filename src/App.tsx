@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { AppTab, Lesson } from './types/music';
-import { LESSONS } from './data/curriculum';
+import { ALL_PLAYABLE_LESSONS } from './data/curriculum';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { getStandaloneBrowserUrl } from './firebase/firebase';
@@ -54,9 +54,9 @@ const AppShell: React.FC = () => {
 
   const nextLesson = useMemo(() => {
     if (!activeLesson) return null;
-    const idx = LESSONS.findIndex((l) => l.id === activeLesson.id);
-    if (idx === -1 || idx + 1 >= LESSONS.length) return null;
-    return LESSONS[idx + 1];
+    const idx = ALL_PLAYABLE_LESSONS.findIndex((l) => l.id === activeLesson.id);
+    if (idx === -1 || idx + 1 >= ALL_PLAYABLE_LESSONS.length) return null;
+    return ALL_PLAYABLE_LESSONS[idx + 1];
   }, [activeLesson]);
 
   const handleSelectTab = (tab: AppTab) => {
@@ -135,7 +135,9 @@ const AppShell: React.FC = () => {
           {activeTab === 'studio' && (
             <FreePlayStudio
               micSensitivity={micSensitivity}
+              progressMap={progressMap}
               onOpenCalibration={() => setCalibrationOpen(true)}
+              onStartSong={(lesson) => setActiveLesson(lesson)}
             />
           )}
 

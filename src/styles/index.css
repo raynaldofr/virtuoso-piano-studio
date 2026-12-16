@@ -851,13 +851,13 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 5px 9px;
-  border-radius: 8px;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 7px;
   border: 1px solid var(--stage-border);
   background: var(--stage-panel-elevated);
   color: var(--ink-inverse);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 600;
   transition: background var(--transition-fast), border-color var(--transition-fast);
   white-space: nowrap;
@@ -943,8 +943,8 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 7px 12px;
+  gap: 5px;
+  padding: 6px 10px;
   background: #1a1613;
   border-bottom: 1px solid var(--stage-border);
   overflow-x: auto;
@@ -959,13 +959,13 @@ button {
 .control-cluster {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .control-divider {
   width: 1px;
-  height: 20px;
+  height: 18px;
   background: var(--stage-border);
   margin: 0 1px;
 }
@@ -974,7 +974,7 @@ button {
   display: inline-flex;
   background: #120f0d;
   border: 1px solid var(--stage-border);
-  border-radius: 8px;
+  border-radius: 7px;
   padding: 2px;
 }
 
@@ -982,10 +982,10 @@ button {
   border: none;
   background: transparent;
   color: rgba(250, 247, 240, 0.66);
-  font-size: 0.73rem;
+  font-size: 0.71rem;
   font-weight: 600;
-  padding: 4px 8px;
-  border-radius: 6px;
+  padding: 4px 7px;
+  border-radius: 5px;
   transition: all var(--transition-fast);
   white-space: nowrap;
 }
@@ -1007,18 +1007,18 @@ button {
 .staff-container {
   position: relative;
   background: var(--stage-parchment);
-  border-bottom: 2px solid #2b241f;
+  border-bottom: 1px solid #2b241f;
   width: 100%;
   flex-shrink: 0;
 }
 
 .staff-container.mode-hybrid {
-  height: clamp(132px, 24vh, 195px);
+  height: clamp(124px, 21vh, 170px);
 }
 
 .staff-container.mode-staff {
   flex: 1;
-  min-height: 210px;
+  min-height: 200px;
 }
 
 .falling-container {
@@ -1570,5 +1570,310 @@ button {
   }
   .piano-bed {
     height: 112px;
+  }
+}
+
+/* ==========================================================================
+   Hand & Finger Position Guide HUD, Keyboard Hand Zones, Sustain Pedal & Jam Looper
+   ========================================================================== */
+
+.hand-briefing-card {
+  background: #1a1613;
+  color: #faf7f0;
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border: 1px solid rgba(250, 247, 240, 0.1);
+}
+
+.hand-briefing-top {
+  margin-bottom: 10px;
+}
+
+.hand-diagrams-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+
+.hand-briefing-hint {
+  margin: 10px 0 8px;
+  font-size: 0.82rem;
+  color: rgba(250, 247, 240, 0.84);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.posture-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(250, 247, 240, 0.1);
+  font-size: 0.74rem;
+  color: #e8b352;
+}
+
+.hand-diagram-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hand-diagram-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.hand-diagram-title {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.hand-diagram-range {
+  color: rgba(250, 247, 240, 0.65);
+}
+
+/* Docked Non-Overlapping Dual-Hand & Coaching Bar cleanly between Staff and Falling Notes */
+.stage-hand-dock {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 14px;
+  background: #14110f;
+  border-top: 1px solid rgba(250, 247, 240, 0.1);
+  border-bottom: 1px solid rgba(250, 247, 240, 0.12);
+  flex-shrink: 0;
+}
+
+.stage-hand-dock-side {
+  display: flex;
+  align-items: center;
+}
+
+.stage-hand-dock-side.right {
+  justify-content: flex-end;
+}
+
+.stage-hand-dock-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.stage-dock-prompt {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #faf7f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.stage-dock-tip {
+  font-size: 0.7rem;
+  color: rgba(250, 247, 240, 0.56);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.stage-prompt-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 5px 14px;
+  background: #14110f;
+  border-top: 1px solid rgba(250, 247, 240, 0.08);
+  border-bottom: 1px solid rgba(250, 247, 240, 0.1);
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--ink-inverse);
+  flex-shrink: 0;
+}
+
+.stage-shift-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #191614;
+  background: #e8b352;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* Keyboard Hand-Position Zone Brackets along top of PianoKeyboard */
+.hand-zone-rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.hand-zone-bracket {
+  position: absolute;
+  top: 0;
+  height: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fffdf9;
+  border-bottom-left-radius: 5px;
+  border-bottom-right-radius: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 4px;
+  transition: left 180ms ease, width 180ms ease;
+}
+
+.hand-zone-bracket.left {
+  background: rgba(39, 91, 140, 0.92);
+}
+
+.hand-zone-bracket.right {
+  background: rgba(29, 122, 90, 0.92);
+}
+
+/* Subtle resting home-key finger dots on PianoKeyboard */
+.key-standby-finger {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  margin-bottom: 3px;
+  border: 1.5px solid;
+  opacity: 0.72;
+}
+
+.key-standby-finger.right {
+  border-color: var(--hand-right);
+  color: var(--hand-right);
+  background: rgba(29, 122, 90, 0.1);
+}
+
+.key-standby-finger.left {
+  border-color: var(--hand-left);
+  color: var(--hand-left);
+  background: rgba(39, 91, 140, 0.1);
+}
+
+.piano-key.black .key-standby-finger {
+  color: #faf7f0;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Interactive Clickable Progress Scrubber */
+.stage-progress-track.clickable {
+  height: 10px;
+  cursor: pointer;
+  position: relative;
+  background: rgba(250, 247, 240, 0.1);
+}
+
+.stage-progress-track.clickable:hover .stage-progress-fill {
+  background: #f2be63;
+}
+
+.pedal-pill {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(232, 179, 82, 0.2);
+  color: #e8b352;
+  border: 1px solid rgba(232, 179, 82, 0.45);
+}
+
+/* Studio Live Jam Backing Looper Strip */
+.jam-progression-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.jam-chord-tile {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 12px 8px;
+  text-align: center;
+  transition: all var(--transition-fast);
+}
+
+.jam-chord-tile.active {
+  background: #1a1613;
+  color: #faf7f0;
+  border-color: var(--accent-brass-bright);
+  transform: translateY(-2px);
+}
+
+.jam-chord-name {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.jam-beat-dots {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.jam-beat-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(250, 247, 240, 0.25);
+}
+
+.jam-beat-dots span.lit {
+  background: #e8b352;
+}
+
+@media (max-width: 720px) {
+  .stage-hand-dock {
+    grid-template-columns: 1fr 1fr;
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .stage-hand-dock-center {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+
+  .stage-dock-tip {
+    display: none;
   }
 }
