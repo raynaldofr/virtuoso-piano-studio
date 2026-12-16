@@ -9,38 +9,50 @@ import {
 const MIN_MIDI = 36; // C2 (65.4 Hz)
 const MAX_MIDI = 96; // C7 (2093 Hz)
 
+export interface AudioInputDeviceInfo {
+  deviceId: string;
+  label: string;
+}
+
 /**
  * Studio-grade Real-Time Live Piano Acoustic Pitch & Polyphonic Chord Detector.
  *
- * Combines two complementary Web Audio DSP engines:
- * 1. YIN Pitch Estimator with parabolic interpolation (4096-sample buffer) for ultra-accurate
- *    monophonic note detection (< ±3 cents) and octave-error resistance.
- * 2. 8192-point FFT Harmonic Template & Spectral Onset Analyzer for polyphonic chord recognition
- *    (2–4 note chords & two-hand simultaneous playing) plus fast onset detection even while
- *    previous piano strings are still sustaining!
+ * Tuned specifically for mobile phones, iPads (Safari WebKit), and real acoustic/digital pianos
+ * (including Roland, Yamaha, Kawai, Casio):
+ * - Software Pre-Amp GainNode (+16 dB to +21 dB) + soft limiter so distant or soft piano notes
+ *   come through strong without clipping loud chords.
+ * - iOS/iPadOS WebKit silent destination sink so Safari never stalls the AnalyserNode pipeline.
+ * - RMS-normalized YIN Pitch Estimator with parabolic interpolation (< ±3 cents) + 8192-point FFT
+ *   Polyphonic Harmonic Template & Onset Analyzer.
  */
 export class LivePianoPitchEngine {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private highpassNode: BiquadFilterNode | null = null;
+  private preampNode: GainNode | null = null;
+  private limiterNode: DynamicsCompressorNode | null = null;
   private timeAnalyser: AnalyserNode | null = null;
   private freqAnalyser: AnalyserNode | null = null;
+  private silentSinkNode: GainNode | null = null;
 
   private timeBuffer = new Float32Array(4096);
+  private normBuffer = new Float32Array(4096);
   private freqDbBuffer = new Float32Array(4096);
   private yinBuffer = new Float32Array(2048);
 
-  /** Per-MIDI baseline spectral magnitude learned during 2-second room calibration */
+  /** Per-MIDI baseline spectral magnitude learned during 1.8-second room calibration */
   private noiseBaselineByMidi = new Float32Array(128);
   /** Previous frame harmonic salience per MIDI for onset spike detection */
   private prevEnergyByMidi = new Float32Array(128);
-  /** Short temporal stability counter per MIDI to reject transient room clicks */
+  /** Short temporal stability counter per MIDI */
   private holdFramesByMidi = new Uint8Array(128);
 
-  private ambientRms = 0.008;
-  private noiseFloorDb = -72;
-  private sensitivity = 1.0; // 0.35 (low) .. 1.8 (high)
+  /** Post-preamp ambient RMS floor (default very sensitive for quiet iPad/phone mics) */
+  private ambientRms = 0.0045;
+  private noiseFloorDb = -66;
+  private sensitivity = 1.0; // Stored in [0.3 .. 2.0] (compatible with Firestore rules)
+  private selectedDeviceId: string | null = null;
 
   private rafId: number | null = null;
   private lastProcessTime = 0;
@@ -51,8 +63,28 @@ export class LivePianoPitchEngine {
     return this.running;
   }
 
+  public getAudioState(): AudioContextState | 'inactive' {
+    return this.ctx ? this.ctx.state : 'inactive';
+  }
+
+  public getSelectedDeviceId(): string | null {
+    return this.selectedDeviceId;
+  }
+
+  private computePreampGain(sens: number): number {
+    // sensitivity 0.4 -> 3.0x (+9.5 dB), 1.0 -> 6.3x (+16 dB), 2.0 -> 11.8x (+21.4 dB)
+    return 0.8 + sens * 5.5;
+  }
+
   public setSensitivity(val: number): void {
     this.sensitivity = Math.max(0.3, Math.min(2.0, val));
+    if (this.preampNode && this.ctx) {
+      this.preampNode.gain.setTargetAtTime(
+        this.computePreampGain(this.sensitivity),
+        this.ctx.currentTime,
+        0.03
+      );
+    }
   }
 
   public getSensitivity(): number {
@@ -66,41 +98,115 @@ export class LivePianoPitchEngine {
     };
   }
 
-  public async start(): Promise<void> {
-    if (this.running) return;
+  /**
+   * Must be called inside user click/tap handlers on iOS/iPadOS Safari to wake suspended AudioContext.
+   */
+  public async resumeIfSuspended(): Promise<boolean> {
+    if (!this.ctx) return false;
+    if (this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        return false;
+      }
+    }
+    return this.ctx.state === 'running';
+  }
+
+  public async listAudioInputs(): Promise<AudioInputDeviceInfo[]> {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      return [];
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices
+        .filter((d) => d.kind === 'audioinput')
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label: d.label || `Mikrofon ${idx + 1}`,
+        }));
+    } catch {
+      return [];
+    }
+  }
+
+  public async start(deviceId?: string | null): Promise<void> {
+    const requestedDevice = deviceId === undefined ? this.selectedDeviceId : deviceId;
+
+    // If already running with same device, simply ensure context is resumed
+    if (this.running && requestedDevice === this.selectedDeviceId) {
+      await this.resumeIfSuspended();
+      return;
+    }
+
+    if (this.running) {
+      this.stop();
+    }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error(
-        'Browser ini tidak mendukung akses mikrofon (pastikan aplikasi dibuka melalui HTTPS atau localhost).'
+        'Browser ini tidak mendukung akses mikrofon (pastikan aplikasi dibuka melalui HTTPS).'
       );
     }
 
-    // Critical for acoustic pianos: disable voice-call DSP that kills piano sustain & overtones
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: 1,
-      },
-      video: false,
-    });
-
+    // Create & unlock AudioContext BEFORE awaiting getUserMedia so iPadOS Safari keeps user gesture!
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx({ latencyHint: 'interactive' });
     if (ctx.state === 'suspended') {
-      await ctx.resume();
+      void ctx.resume().catch(() => {});
+    }
+
+    const baseAudioConstraints: MediaTrackConstraints = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      channelCount: 1,
+      ...(requestedDevice ? { deviceId: { exact: requestedDevice } } : {}),
+    };
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: baseAudioConstraints,
+        video: false,
+      });
+    } catch {
+      // Fallback for strict iOS/mobile drivers that reject advanced audio constraints
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: requestedDevice ? { deviceId: { exact: requestedDevice } } : true,
+        video: false,
+      });
+    }
+
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Will resume on next tap via resumeIfSuspended()
+      }
     }
 
     const source = ctx.createMediaStreamSource(stream);
 
-    // Cut low sub-50Hz rumble (AC, footsteps, desk thumps) without harming piano bass
+    // Gentle highpass at 48 Hz removes AC/room rumble while keeping piano bass intact
     const highpass = ctx.createBiquadFilter();
     highpass.type = 'highpass';
-    highpass.frequency.setValueAtTime(52, ctx.currentTime);
+    highpass.frequency.setValueAtTime(48, ctx.currentTime);
     highpass.Q.setValueAtTime(0.7, ctx.currentTime);
+
+    // Studio Pre-Amp boost (critical for iPad/iPhone unboosted mic capture!)
+    const preamp = ctx.createGain();
+    preamp.gain.setValueAtTime(this.computePreampGain(this.sensitivity), ctx.currentTime);
+
+    // Soft limiter keeps forte chords clean while preserving quiet note gain
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.setValueAtTime(-8, ctx.currentTime);
+    limiter.knee.setValueAtTime(14, ctx.currentTime);
+    limiter.ratio.setValueAtTime(5, ctx.currentTime);
+    limiter.attack.setValueAtTime(0.003, ctx.currentTime);
+    limiter.release.setValueAtTime(0.12, ctx.currentTime);
 
     const timeAnalyser = ctx.createAnalyser();
     timeAnalyser.fftSize = 4096;
@@ -108,20 +214,35 @@ export class LivePianoPitchEngine {
 
     const freqAnalyser = ctx.createAnalyser();
     freqAnalyser.fftSize = 8192;
-    freqAnalyser.smoothingTimeConstant = 0.22;
+    freqAnalyser.smoothingTimeConstant = 0.18;
+
+    // Silent 0-gain sink to ctx.destination: REQUIRED on iOS/iPadOS Safari WebKit
+    // so the browser audio graph actively pulls live mic frames into AnalyserNode!
+    const silentSink = ctx.createGain();
+    silentSink.gain.setValueAtTime(0, ctx.currentTime);
 
     source.connect(highpass);
-    highpass.connect(timeAnalyser);
-    highpass.connect(freqAnalyser);
+    highpass.connect(preamp);
+    preamp.connect(limiter);
+    limiter.connect(timeAnalyser);
+    limiter.connect(freqAnalyser);
+    timeAnalyser.connect(silentSink);
+    freqAnalyser.connect(silentSink);
+    silentSink.connect(ctx.destination);
 
+    this.selectedDeviceId = requestedDevice ?? null;
     this.stream = stream;
     this.ctx = ctx;
     this.sourceNode = source;
     this.highpassNode = highpass;
+    this.preampNode = preamp;
+    this.limiterNode = limiter;
     this.timeAnalyser = timeAnalyser;
     this.freqAnalyser = freqAnalyser;
+    this.silentSinkNode = silentSink;
 
     this.timeBuffer = new Float32Array(timeAnalyser.fftSize);
+    this.normBuffer = new Float32Array(timeAnalyser.fftSize);
     this.freqDbBuffer = new Float32Array(freqAnalyser.frequencyBinCount);
     this.yinBuffer = new Float32Array(Math.floor(timeAnalyser.fftSize / 2));
     this.prevEnergyByMidi.fill(0);
@@ -141,8 +262,11 @@ export class LivePianoPitchEngine {
     try {
       this.sourceNode?.disconnect();
       this.highpassNode?.disconnect();
+      this.preampNode?.disconnect();
+      this.limiterNode?.disconnect();
       this.timeAnalyser?.disconnect();
       this.freqAnalyser?.disconnect();
+      this.silentSinkNode?.disconnect();
     } catch {
       // Ignore disconnect errors
     }
@@ -156,8 +280,11 @@ export class LivePianoPitchEngine {
     }
     this.sourceNode = null;
     this.highpassNode = null;
+    this.preampNode = null;
+    this.limiterNode = null;
     this.timeAnalyser = null;
     this.freqAnalyser = null;
+    this.silentSinkNode = null;
   }
 
   /**
@@ -168,6 +295,8 @@ export class LivePianoPitchEngine {
   ): Promise<CalibrationResult> {
     if (!this.running) {
       await this.start();
+    } else {
+      await this.resumeIfSuspended();
     }
     if (!this.timeAnalyser || !this.freqAnalyser || !this.ctx) {
       throw new Error('Mikrofon belum aktif.');
@@ -212,26 +341,30 @@ export class LivePianoPitchEngine {
           setTimeout(sample, 45);
         } else {
           rmsSamples.sort((a, b) => a - b);
-          // 75th percentile avoids single stray spikes
-          const p75 = rmsSamples[Math.floor(rmsSamples.length * 0.75)] ?? 0.008;
-          this.ambientRms = Math.max(0.0025, Math.min(0.06, p75));
+          // 70th percentile avoids single stray spikes
+          const p70 = rmsSamples[Math.floor(rmsSamples.length * 0.7)] ?? 0.0045;
+          this.ambientRms = Math.max(0.002, Math.min(0.055, p70));
           this.noiseFloorDb = Math.round(20 * Math.log10(Math.max(this.ambientRms, 1e-5)));
 
           if (sampleCount > 0) {
             for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
-              this.noiseBaselineByMidi[m] = (midiAcc[m] / sampleCount) * 1.45;
+              this.noiseBaselineByMidi[m] = (midiAcc[m] / sampleCount) * 1.25;
             }
           }
 
           let quality: CalibrationResult['quality'] = 'ideal';
-          let message = 'Ruangan sangat tenang — deteksi nada piano siap dengan akurasi tinggi.';
-          if (this.ambientRms > 0.025) {
+          let message = 'Ruangan tenang — deteksi nada piano aktif dengan kepekaan tinggi.';
+          if (this.ambientRms < 0.0004) {
+            quality = 'moderate';
+            message =
+              'Sinyal mikrofon sangat kecil/nol. Jika kabel USB-C piano tercolok ke iPad, cabut dulu atau pilih Mikrofon Bawaan di atas.';
+          } else if (this.ambientRms > 0.032) {
             quality = 'noisy';
             message =
-              'Lingkungan cukup bising. Letakkan HP/tablet lebih dekat ke atas piano atau turunkan sensitivitas.';
-          } else if (this.ambientRms > 0.012) {
+              'Lingkungan cukup bising. Dekatkan HP/iPad ke speaker piano atau turunkan sedikit Penguatan Mic.';
+          } else if (this.ambientRms > 0.016) {
             quality = 'moderate';
-            message = 'Kebisingan latar sedang — kalibrasi telah menyesuaikan ambang deteksi otomatis.';
+            message = 'Kebisingan latar sedang — ambang deteksi sudah disesuaikan otomatis.';
           }
 
           resolve({
@@ -251,8 +384,8 @@ export class LivePianoPitchEngine {
     if (!this.running) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    // Throttle to ~38 Hz (~26ms) to preserve smooth 60fps canvas rendering & mobile battery
-    if (now - this.lastProcessTime < 25) return;
+    // Throttle to ~40 Hz (~24ms) to preserve smooth 60fps canvas rendering & mobile battery
+    if (now - this.lastProcessTime < 24) return;
     this.lastProcessTime = now;
 
     const frame = this.analyzeCurrentAudio(now);
@@ -278,11 +411,11 @@ export class LivePianoPitchEngine {
   }
 
   /**
-   * Reads maximum linear spectral magnitude around target frequency (±1.6% window for piano inharmonicity).
+   * Reads maximum linear spectral magnitude around target frequency (±1.8% window for piano inharmonicity).
    */
   private getSpectralPeakLinear(freq: number, binHz: number): number {
     const centerBin = freq / binHz;
-    const spread = Math.max(1, Math.round(centerBin * 0.016));
+    const spread = Math.max(1, Math.round(centerBin * 0.018));
     const minBin = Math.max(1, Math.floor(centerBin) - spread);
     const maxBin = Math.min(this.freqDbBuffer.length - 1, Math.ceil(centerBin) + spread);
 
@@ -296,7 +429,8 @@ export class LivePianoPitchEngine {
   }
 
   /**
-   * YIN fundamental frequency estimator with parabolic interpolation.
+   * RMS-Normalized YIN fundamental frequency estimator with parabolic interpolation.
+   * Normalizing the buffer guarantees full precision even on soft piano notes.
    */
   private detectYinPitch(
     buf: Float32Array,
@@ -309,6 +443,21 @@ export class LivePianoPitchEngine {
     const windowSize = Math.min(1536, buf.length - tauMax - 1);
     if (windowSize < 256 || tauMax <= tauMin) return null;
 
+    // Normalize input slice to peak 1.0 for clean numerical precision on quiet microphones
+    let peak = 0;
+    const needed = windowSize + tauMax + 1;
+    for (let i = 0; i < needed; i++) {
+      const a = Math.abs(buf[i]);
+      if (a > peak) peak = a;
+    }
+    if (peak < 1e-6) return null;
+
+    const invPeak = 1 / peak;
+    const norm = this.normBuffer;
+    for (let i = 0; i < needed; i++) {
+      norm[i] = buf[i] * invPeak;
+    }
+
     const yin = this.yinBuffer;
     yin[0] = 1;
     let runningSum = 0;
@@ -316,14 +465,14 @@ export class LivePianoPitchEngine {
     for (let tau = 1; tau <= tauMax; tau++) {
       let diff = 0;
       for (let i = 0; i < windowSize; i++) {
-        const delta = buf[i] - buf[i + tau];
+        const delta = norm[i] - norm[i + tau];
         diff += delta * delta;
       }
       runningSum += diff;
       yin[tau] = runningSum > 0 ? (diff * tau) / runningSum : 1;
     }
 
-    const threshold = 0.16;
+    const threshold = 0.19;
     let tauEstimate = -1;
 
     for (let tau = tauMin; tau < tauMax; tau++) {
@@ -336,9 +485,9 @@ export class LivePianoPitchEngine {
       }
     }
 
-    // Fallback to global minimum if clean enough
+    // Fallback to global minimum if clear enough
     if (tauEstimate === -1) {
-      let minVal = 0.25;
+      let minVal = 0.32;
       for (let tau = tauMin; tau < tauMax; tau++) {
         if (yin[tau] < minVal) {
           minVal = yin[tau];
@@ -373,15 +522,17 @@ export class LivePianoPitchEngine {
     this.freqAnalyser.getFloatFrequencyData(this.freqDbBuffer);
 
     const rms = this.computeRms(this.timeBuffer);
-    // Adaptive noise gate scaled by user sensitivity
-    const gate = Math.max(0.0035, (this.ambientRms * 2.4) / this.sensitivity);
-    const normalizedLevel = Math.min(1, rms / 0.14);
+
+    // Highly sensitive adaptive noise gate on the pre-amp boosted signal
+    const gate = Math.max(0.003, (this.ambientRms * 1.8) / Math.max(0.55, this.sensitivity));
+    // Perceptual VU curve so soft piano notes show clear visual feedback on the meter
+    const normalizedLevel = Math.min(1, Math.pow(Math.max(0, rms) / 0.14, 0.58));
     const isSounding = rms > gate;
 
     if (!isSounding) {
       this.holdFramesByMidi.fill(0);
       for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
-        this.prevEnergyByMidi[m] *= 0.65;
+        this.prevEnergyByMidi[m] *= 0.62;
       }
       return {
         primary: null,
@@ -397,7 +548,7 @@ export class LivePianoPitchEngine {
     const sampleRate = this.ctx.sampleRate;
     const binHz = sampleRate / this.freqAnalyser.fftSize;
 
-    // 1. Run YIN primary monophonic detector
+    // 1. Run Normalized YIN primary monophonic detector
     let primary: DetectedNote | null = null;
     const yin = this.detectYinPitch(this.timeBuffer, sampleRate);
     if (yin && yin.freq >= 58 && yin.freq <= 2150) {
@@ -408,7 +559,7 @@ export class LivePianoPitchEngine {
       const halfFreq = correctedFreq / 2;
       if (halfFreq >= 62) {
         const halfEnergy = this.getSpectralPeakLinear(halfFreq, binHz);
-        if (halfEnergy > fEnergy * 0.72 && halfEnergy > 0.004) {
+        if (halfEnergy > fEnergy * 0.7 && halfEnergy > 0.0012) {
           correctedFreq = halfFreq;
         }
       }
@@ -423,14 +574,13 @@ export class LivePianoPitchEngine {
           frequency: correctedFreq,
           cents: info.cents,
           confidence: yin.clarity,
-          isOnset: curE > prevE * 1.45 + 0.002,
+          isOnset: curE > prevE * 1.38 + 0.0008,
         };
       }
     }
 
     // 2. Run Polyphonic Harmonic Template Detector across C2..C7
     const rawSalience = new Float32Array(128);
-    const fundamentalMag = new Float32Array(128);
     let maxSalience = 0;
 
     for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
@@ -438,9 +588,8 @@ export class LivePianoPitchEngine {
       const mag1 = this.getSpectralPeakLinear(f1, binHz);
       const baseline = this.noiseBaselineByMidi[m];
       const net1 = Math.max(0, mag1 - baseline);
-      fundamentalMag[m] = net1;
 
-      if (net1 <= 0.0008) {
+      if (net1 <= 0.00022) {
         rawSalience[m] = 0;
         continue;
       }
@@ -462,7 +611,6 @@ export class LivePianoPitchEngine {
 
       if (m + 12 <= MAX_MIDI) {
         const oct = cleaned[m + 12];
-        // Acoustic piano 2nd harmonic typically decays below ~0.68x of fundamental salience
         if (oct < s * 0.72) {
           cleaned[m + 12] = Math.max(0, oct - s * 0.48);
         }
@@ -475,9 +623,9 @@ export class LivePianoPitchEngine {
       }
     }
 
-    // Dynamic spectral threshold scaled by sensitivity
-    const absSpectralMin = Math.max(0.0018, 0.0065 / this.sensitivity);
-    const relSpectralMin = maxSalience * 0.34;
+    // Ultra-responsive dynamic spectral threshold on boosted audio
+    const absSpectralMin = Math.max(0.00045, 0.0018 / this.sensitivity);
+    const relSpectralMin = maxSalience * 0.32;
     const activeThreshold = Math.max(absSpectralMin, relSpectralMin);
 
     const detectedMap = new Map<number, DetectedNote>();
@@ -485,11 +633,10 @@ export class LivePianoPitchEngine {
     for (let m = MIN_MIDI; m <= MAX_MIDI; m++) {
       const score = cleaned[m];
       const prev = this.prevEnergyByMidi[m];
-      const isOnset = score > prev * 1.55 + 0.0025;
+      const isOnset = score > prev * 1.42 + 0.0008;
 
-      // Keep local spectral peaks (prevents adjacent semitone leakage)
       const isLocalPeak =
-        score >= (cleaned[m - 1] ?? 0) * 0.96 && score >= (cleaned[m + 1] ?? 0) * 0.96;
+        score >= (cleaned[m - 1] ?? 0) * 0.95 && score >= (cleaned[m + 1] ?? 0) * 0.95;
 
       if (score >= activeThreshold && isLocalPeak) {
         this.holdFramesByMidi[m] = Math.min(20, this.holdFramesByMidi[m] + 1);
@@ -497,8 +644,8 @@ export class LivePianoPitchEngine {
         this.holdFramesByMidi[m] = 0;
       }
 
-      // Require 2 consecutive frames OR sharp onset for crisp, false-trigger-free detection
-      if (this.holdFramesByMidi[m] >= 2 || (isOnset && score >= activeThreshold * 1.15)) {
+      // Trigger immediately on crisp onset OR 2 steady frames
+      if (this.holdFramesByMidi[m] >= 2 || (isOnset && score >= activeThreshold * 1.05)) {
         const conf = maxSalience > 0 ? Math.min(1, score / maxSalience) : 0.7;
         detectedMap.set(m, {
           midi: m,
@@ -510,12 +657,11 @@ export class LivePianoPitchEngine {
         });
       }
 
-      // Exponential smoothing of previous energy for onset detection
-      this.prevEnergyByMidi[m] = prev * 0.65 + score * 0.35;
+      this.prevEnergyByMidi[m] = prev * 0.62 + score * 0.38;
     }
 
-    // Merge primary YIN note if confident (keeps exact cents readout & sharp monophonic feel)
-    if (primary && primary.confidence >= 0.72) {
+    // Merge primary YIN note if clear enough (instant response even on softer single keys)
+    if (primary && primary.confidence >= 0.56) {
       const existing = detectedMap.get(primary.midi);
       if (!existing) {
         detectedMap.set(primary.midi, primary);
@@ -530,13 +676,11 @@ export class LivePianoPitchEngine {
       }
     }
 
-    // Limit to top 6 strongest simultaneous notes so display stays clean
     const activeNotes = [...detectedMap.values()]
       .sort((a, b) => b.confidence - a.confidence)
       .slice(0, 6)
       .sort((a, b) => a.midi - b.midi);
 
-    // If YIN was uncertain (e.g. during a chord), set primary to strongest spectral peak
     if (!primary && activeNotes.length > 0) {
       primary = [...activeNotes].sort((a, b) => b.confidence - a.confidence)[0];
     }
@@ -561,12 +705,6 @@ export const livePitchEngine = new LivePianoPitchEngine();
 /**
  * Evaluates whether the player's currently sounding notes (from live microphone, MIDI, or touch)
  * satisfy the target notes of a lesson step.
- *
- * Acoustic-friendly matching:
- * - Single note target: exact MIDI match (or same pitch class if acoustic piano 2nd harmonic
- *   caused brief octave ambiguity on very high/low keys when exact MIDI energy is weak).
- * - Multi-note chord target: requires ALL target notes to be active (exact MIDI or octave-matched
- *   pitch classes for 3+ note chords so beginner inversions & acoustic harmonics still feel responsive).
  */
 export function matchTargetNotes(
   soundingMidis: number[],
@@ -587,8 +725,6 @@ export function matchTargetNotes(
 
   for (const target of targetMidis) {
     const exactMatch = soundingSet.has(target);
-    // On real acoustic microphones, allow octave-equivalent resonance match for chords >= 3 notes
-    // or very low bass notes (< C3) whose fundamental is weak on phone speakers/mics
     const allowOctaveFlex =
       isAcousticMic &&
       (targetMidis.length >= 3 || target < 48) &&
@@ -606,7 +742,6 @@ export function matchTargetNotes(
 
   const wrongMidis = soundingMidis.filter((m) => {
     if (targetSet.has(m)) return false;
-    // Do not penalize harmonic overtones (+12 or +19) of an already-matched target on live mic
     if (isAcousticMic) {
       for (const t of targetMidis) {
         if (m === t + 12 || m === t - 12 || m === t + 19) return false;

@@ -119,8 +119,11 @@ export const PianoStage: React.FC<PianoStageProps> = ({
 
   // Live Input signals
   const [micActive, setMicActive] = useState<boolean>(false);
+  const [micSuspended, setMicSuspended] = useState<boolean>(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [midiDeviceCount, setMidiDeviceCount] = useState<number>(0);
+  const [midiDeviceName, setMidiDeviceName] = useState<string>('');
+  const [midiError, setMidiError] = useState<string | null>(null);
   const [pitchFrame, setPitchFrame] = useState<PitchFrame | null>(null);
   const [touchMidis, setTouchMidis] = useState<number[]>([]);
   const [midiMidis, setMidiMidis] = useState<number[]>([]);
@@ -238,6 +241,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       if (!active) return;
       pitchFrameRef.current = frame;
       setPitchFrame(frame);
+      setMicSuspended(livePitchEngine.getAudioState() === 'suspended');
     });
 
     const startMicIfNeeded = async () => {
@@ -245,10 +249,14 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         setMicError(null);
         try {
           await livePitchEngine.start();
-          if (active) setMicActive(true);
+          if (active) {
+            setMicActive(true);
+            setMicSuspended(livePitchEngine.getAudioState() === 'suspended');
+          }
         } catch (err) {
           if (active) {
             setMicActive(false);
+            setMicSuspended(false);
             setMicError(
               err instanceof Error
                 ? err.message
@@ -260,6 +268,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         livePitchEngine.stop();
         if (active) {
           setMicActive(false);
+          setMicSuspended(false);
           pitchFrameRef.current = null;
           setPitchFrame(null);
         }
@@ -280,17 +289,25 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     if (inputMode !== 'midi') {
       midiMidisRef.current = [];
       setMidiMidis([]);
+      setMidiError(null);
       return;
     }
 
+    let active = true;
     let unsubNotes = () => {};
     let unsubDevices = () => {};
+    setMidiError(null);
 
     midiEngine
       .connect()
       .then((devices) => {
+        if (!active) return;
         setMidiDeviceCount(devices.length);
-        unsubDevices = midiEngine.subscribeDevices((d) => setMidiDeviceCount(d.length));
+        setMidiDeviceName(devices[0]?.name || '');
+        unsubDevices = midiEngine.subscribeDevices((d) => {
+          setMidiDeviceCount(d.length);
+          setMidiDeviceName(d[0]?.name || '');
+        });
         unsubNotes = midiEngine.subscribeNotes((midi, velocity, isOn) => {
           const next = midiEngine.getActiveMidis();
           midiMidisRef.current = next;
@@ -303,10 +320,14 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         });
       })
       .catch((err) => {
-        setMicError(err instanceof Error ? err.message : 'MIDI tidak tersedia di browser ini.');
+        if (!active) return;
+        setMidiDeviceCount(0);
+        setMidiDeviceName('');
+        setMidiError(err instanceof Error ? err.message : 'MIDI tidak tersedia di browser ini.');
       });
 
     return () => {
+      active = false;
       unsubNotes();
       unsubDevices();
     };
@@ -430,6 +451,15 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   const startPractice = useCallback(
     (demo = false) => {
       pianoSynth.unlock();
+      if (!demo && inputMode === 'mic') {
+        void livePitchEngine
+          .start()
+          .then(() => {
+            setMicActive(true);
+            setMicSuspended(livePitchEngine.getAudioState() === 'suspended');
+          })
+          .catch(() => {});
+      }
       setShowIntro(false);
       setSummary(null);
       setSavedToCloud(false);
@@ -1052,6 +1082,13 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                 setInputMode('mic');
                 setSpeakerMuted(true);
                 onChangeInputPreference('mic');
+                void livePitchEngine
+                  .start()
+                  .then(() => {
+                    setMicActive(true);
+                    setMicSuspended(livePitchEngine.getAudioState() === 'suspended');
+                  })
+                  .catch(() => {});
               }}
             >
               Mic Live
@@ -1064,6 +1101,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                 setSpeakerMuted(false);
                 onChangeInputPreference('midi');
               }}
+              title={midiDeviceName || 'Hubungkan piano digital USB / Bluetooth MIDI'}
             >
               MIDI{midiDeviceCount > 0 ? ` (${midiDeviceCount})` : ''}
             </button>
@@ -1186,32 +1224,156 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         </div>
       </div>
 
-      {/* Inline Mic Error Warning if browser blocked microphone */}
+      {/* Inline Mic Error / iPad Wake / MIDI Roland Status Banners */}
       {micError && inputMode === 'mic' && (
         <div
           role="alert"
           style={{
             background: '#4a1b1d',
             color: '#ffdedf',
-            padding: '8px 16px',
+            padding: '8px 14px',
             fontSize: '0.82rem',
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '12px',
+            gap: '10px',
           }}
         >
           <span>{micError}</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className="stage-btn active"
+              onClick={() => {
+                setMicError(null);
+                void livePitchEngine
+                  .start()
+                  .then(() => {
+                    setMicActive(true);
+                    setMicSuspended(false);
+                  })
+                  .catch((e) =>
+                    setMicError(e instanceof Error ? e.message : 'Gagal mengakses mikrofon.')
+                  );
+              }}
+            >
+              Coba Lagi Mic
+            </button>
+            <button
+              type="button"
+              className="stage-btn"
+              onClick={() => {
+                setInputMode('touch');
+                setSpeakerMuted(false);
+                setMicError(null);
+              }}
+            >
+              Gunakan Piano Layar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!micError && micSuspended && inputMode === 'mic' && (
+        <div
+          role="alert"
+          style={{
+            background: '#3d2c14',
+            color: '#fae4bc',
+            padding: '8px 14px',
+            fontSize: '0.82rem',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+          }}
+        >
+          <span>Mikrofon iPad sedang mode hemat (suspended). Ketuk tombol di kanan agar deteksi nada live aktif.</span>
           <button
             type="button"
-            className="stage-btn"
+            className="stage-btn active"
             onClick={() => {
-              setInputMode('touch');
-              setSpeakerMuted(false);
-              setMicError(null);
+              void livePitchEngine.resumeIfSuspended().then((ok) => {
+                setMicSuspended(!ok);
+                setMicActive(ok);
+              });
             }}
           >
-            Gunakan Piano Layar
+            Aktifkan Mikrofon Sekarang
+          </button>
+        </div>
+      )}
+
+      {inputMode === 'midi' && midiError && (
+        <div
+          role="alert"
+          style={{
+            background: '#3b2517',
+            color: '#fde6cc',
+            padding: '9px 14px',
+            fontSize: '0.81rem',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            lineHeight: 1.45,
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 240 }}>{midiError}</span>
+          <button
+            type="button"
+            className="stage-btn active-emerald"
+            onClick={() => {
+              setInputMode('mic');
+              setSpeakerMuted(true);
+              setMidiError(null);
+              onChangeInputPreference('mic');
+              void livePitchEngine.start().catch(() => {});
+            }}
+          >
+            Pakai Mic Live (Boost)
+          </button>
+        </div>
+      )}
+
+      {inputMode === 'midi' && !midiError && midiDeviceCount === 0 && (
+        <div
+          role="status"
+          style={{
+            background: '#1c2b3a',
+            color: '#d6e9fb',
+            padding: '8px 14px',
+            fontSize: '0.81rem',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+          }}
+        >
+          <span>
+            Menunggu piano MIDI... Pastikan kabel USB data tercolok dan di piano Roland ubah{' '}
+            <strong>USB Driver → GENERIC</strong> (lalu restart piano).
+          </span>
+          <button
+            type="button"
+            className="stage-btn active-blue"
+            onClick={() => {
+              void midiEngine
+                .rescan()
+                .then((devs) => {
+                  setMidiDeviceCount(devs.length);
+                  setMidiDeviceName(devs[0]?.name || '');
+                })
+                .catch((err) =>
+                  setMidiError(err instanceof Error ? err.message : 'Scan MIDI gagal.')
+                );
+            }}
+          >
+            Scan Ulang MIDI
           </button>
         </div>
       )}
