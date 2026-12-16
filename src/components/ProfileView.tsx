@@ -287,7 +287,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               id="profile-mic-sensitivity"
               type="range"
               min={0.4}
-              max={1.8}
+              max={2.0}
               step={0.05}
               value={micSensitivity}
               onChange={(e) => onChangeMicSensitivity(parseFloat(e.target.value))}

@@ -7,8 +7,17 @@ export interface MidiDeviceInfo {
 type MidiNoteHandler = (midi: number, velocity: number, isNoteOn: boolean) => void;
 type MidiDevicesHandler = (devices: MidiDeviceInfo[]) => void;
 
+export function isIosOrIpadOs(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
 /**
- * Web MIDI API integration for USB / Bluetooth digital pianos and MIDI controllers.
+ * Web MIDI API integration for USB / Bluetooth digital pianos (Roland, Yamaha, Kawai, Casio).
+ * Explicitly opens MIDIInput ports and provides clear diagnostics for iPadOS/Safari WebKit limits.
  */
 class WebMidiEngine {
   private access: MIDIAccess | null = null;
@@ -52,25 +61,45 @@ class WebMidiEngine {
 
   public async connect(): Promise<MidiDeviceInfo[]> {
     if (!this.isSupported()) {
-      throw new Error('Browser ini tidak mendukung Web MIDI API (gunakan Chrome/Edge di desktop atau Android).');
+      if (isIosOrIpadOs()) {
+        throw new Error(
+          'Safari / Chrome di iPadOS belum mendukung kabel USB MIDI secara bawaan (batasan WebKit Apple). Untuk kabel USB-C Roland di iPad, buka link ini lewat app "Web MIDI Browser" atau "MIDIWeb" dari App Store (pastikan setting USB Driver piano Roland = GENERIC), atau cabut kabel USB-C dan gunakan Mic Live yang sudah di-boost!'
+        );
+      }
+      throw new Error(
+        'Browser ini belum mendukung Web MIDI API. Gunakan Google Chrome atau Microsoft Edge (Laptop/Android) untuk kabel USB MIDI Roland.'
+      );
     }
+
     if (!this.access) {
       this.access = await navigator.requestMIDIAccess({ sysex: false });
       this.access.onstatechange = () => {
-        this.bindInputs();
+        void this.bindInputs();
         const devices = this.listDevices();
         this.deviceListeners.forEach((cb) => cb(devices));
       };
     }
-    this.bindInputs();
+
+    await this.bindInputs();
     const devices = this.listDevices();
     this.deviceListeners.forEach((cb) => cb(devices));
     return devices;
   }
 
-  private bindInputs(): void {
+  public async rescan(): Promise<MidiDeviceInfo[]> {
+    this.access = null;
+    this.activeMidis.clear();
+    return this.connect();
+  }
+
+  private async bindInputs(): Promise<void> {
     if (!this.access) return;
+    const openTasks: Promise<unknown>[] = [];
+
     this.access.inputs.forEach((input) => {
+      if (typeof input.open === 'function' && input.connection !== 'open') {
+        openTasks.push(input.open().catch(() => {}));
+      }
       input.onmidimessage = (event: MIDIMessageEvent) => {
         const data = event.data;
         if (!data || data.length < 3) return;
@@ -87,6 +116,10 @@ class WebMidiEngine {
         }
       };
     });
+
+    if (openTasks.length > 0) {
+      await Promise.all(openTasks);
+    }
   }
 }
 
