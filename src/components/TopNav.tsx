@@ -7,6 +7,7 @@ import {
   Radio,
   Sliders,
   User as UserIcon,
+  UserCheck,
 } from 'lucide-react';
 import { AppTab, UserProfile } from '../types/music';
 import { User } from 'firebase/auth';
@@ -15,9 +16,11 @@ interface TopNavProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   user: User | null;
+  isGuest: boolean;
+  guestName: string;
   profile: UserProfile | null;
   isInstalled: boolean;
-  onLoginClick: () => void;
+  onOpenAuthModal: () => void;
   onOpenCalibration: () => void;
   onOpenInstall: () => void;
 }
@@ -26,13 +29,15 @@ export const TopNav: React.FC<TopNavProps> = ({
   activeTab,
   onSelectTab,
   user,
+  isGuest,
+  guestName,
   profile,
   isInstalled,
-  onLoginClick,
+  onOpenAuthModal,
   onOpenCalibration,
   onOpenInstall,
 }) => {
-  const displayName = profile?.displayName || user?.displayName || 'Akun';
+  const displayName = profile?.displayName || user?.displayName || guestName || 'Akun';
   const initials = displayName
     .split(' ')
     .slice(0, 2)
@@ -137,15 +142,40 @@ export const TopNav: React.FC<TopNavProps> = ({
               )}
               <span>{displayName.split(' ')[0]}</span>
             </button>
+          ) : isGuest ? (
+            <button
+              type="button"
+              id="nav-guest-profile-btn"
+              className="user-pill"
+              onClick={() => onSelectTab('profile')}
+              title="Mode Tamu aktif (klik untuk lihat profil atau pindah ke Gmail)"
+            >
+              <span
+                className="user-avatar"
+                style={{ background: 'var(--hand-right-soft)', color: 'var(--hand-right)' }}
+              >
+                <UserCheck size={14} />
+              </span>
+              <span>{guestName.split(' ')[0]}</span>
+              <span
+                style={{
+                  fontSize: '0.68rem',
+                  color: 'var(--ink-muted)',
+                  fontWeight: 600,
+                }}
+              >
+                Tamu
+              </span>
+            </button>
           ) : (
             <button
               type="button"
-              id="nav-google-login-btn"
+              id="nav-login-btn"
               className="btn btn-primary btn-sm"
-              onClick={onLoginClick}
+              onClick={onOpenAuthModal}
             >
               <LogIn size={14} />
-              <span>Masuk Google</span>
+              <span>Masuk / Tamu</span>
             </button>
           )}
         </div>

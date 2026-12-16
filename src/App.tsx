@@ -14,11 +14,14 @@ import { PianoStage } from './components/PianoStage';
 import { CalibrationModal } from './components/CalibrationModal';
 import { FirebaseSetupModal } from './components/FirebaseSetupModal';
 import { PwaInstallModal } from './components/PwaInstallModal';
+import { AuthModal } from './components/AuthModal';
 
 const AppShell: React.FC = () => {
   const {
     firebaseReady,
     user,
+    isGuest,
+    guestName,
     profile,
     progressMap,
     sessions,
@@ -30,9 +33,13 @@ const AppShell: React.FC = () => {
     signInBanner,
     clearSignInBanner,
     loginWithGoogle,
+    loginAsGuest,
     logout,
+    resetGuestData,
     recordCompletedSession,
     setPreference,
+    authModalOpen,
+    setAuthModalOpen,
     openSetupGuide,
     setupGuideOpen,
     setSetupGuideOpen,
@@ -64,9 +71,11 @@ const AppShell: React.FC = () => {
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
           user={user}
+          isGuest={isGuest}
+          guestName={guestName}
           profile={profile}
           isInstalled={pwa.isInstalled}
-          onLoginClick={() => void loginWithGoogle()}
+          onOpenAuthModal={() => setAuthModalOpen(true)}
           onOpenCalibration={() => setCalibrationOpen(true)}
           onOpenInstall={() => setInstallOpen(true)}
         />
@@ -110,7 +119,7 @@ const AppShell: React.FC = () => {
               onToggleFreeAccess={() => void setPreference({ freeAccessMode: !freeAccessMode })}
               onStartLesson={(lesson) => setActiveLesson(lesson)}
               onOpenCalibration={() => setCalibrationOpen(true)}
-              onOpenStudio={() => setActiveTab('studio')}
+              onOpenStudio={() => handleSelectTab('studio')}
             />
           )}
 
@@ -133,14 +142,18 @@ const AppShell: React.FC = () => {
           {activeTab === 'profile' && (
             <ProfileView
               user={user}
+              isGuest={isGuest}
+              guestName={guestName}
               profile={profile}
               firebaseReady={firebaseReady}
               progressMap={progressMap}
               sessions={sessions}
               micSensitivity={micSensitivity}
               onChangeMicSensitivity={(v) => void setPreference({ micSensitivity: v })}
-              onLogin={() => void loginWithGoogle()}
+              onLoginGoogle={() => void loginWithGoogle()}
+              onLoginGuest={() => setAuthModalOpen(true)}
               onLogout={() => void logout()}
+              onResetGuest={resetGuestData}
               onOpenSetupGuide={openSetupGuide}
             />
           )}
@@ -157,6 +170,7 @@ const AppShell: React.FC = () => {
           bestPreviousScore={progressMap[activeLesson.id]?.bestScore ?? 0}
           hasNextLesson={Boolean(nextLesson)}
           isSignedIn={Boolean(user)}
+          isGuest={isGuest}
           firebaseReady={firebaseReady}
           onExit={() => setActiveLesson(null)}
           onCompleteSession={recordCompletedSession}
@@ -173,6 +187,15 @@ const AppShell: React.FC = () => {
       )}
 
       {/* Modals */}
+      <AuthModal
+        open={authModalOpen}
+        onLoginGoogle={async () => {
+          await loginWithGoogle();
+        }}
+        onLoginGuest={(name) => loginAsGuest(name)}
+        onClose={() => setAuthModalOpen(false)}
+      />
+
       <CalibrationModal
         open={calibrationOpen}
         micSensitivity={micSensitivity}

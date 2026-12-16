@@ -44,9 +44,13 @@ interface PianoStageProps {
   bestPreviousScore: number;
   hasNextLesson: boolean;
   isSignedIn: boolean;
+  isGuest: boolean;
   firebaseReady: boolean;
   onExit: () => void;
-  onCompleteSession: (summary: SessionSummary) => Promise<{ savedToCloud: boolean }>;
+  onCompleteSession: (
+    summary: SessionSummary,
+    options?: { forceGuestSave?: boolean }
+  ) => Promise<{ savedToCloud: boolean; savedLocally: boolean }>;
   onNextLesson: () => void;
   onOpenCalibration: () => void;
   onChangeViewPreference: (mode: StageViewMode) => void;
@@ -64,6 +68,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   bestPreviousScore,
   hasNextLesson,
   isSignedIn,
+  isGuest,
   firebaseReady,
   onExit,
   onCompleteSession,
@@ -125,6 +130,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   const [summary, setSummary] = useState<SessionSummary | null>(null);
   const [savingCloud, setSavingCloud] = useState<boolean>(false);
   const [savedToCloud, setSavedToCloud] = useState<boolean>(false);
+  const [savedLocally, setSavedLocally] = useState<boolean>(false);
 
   // Refs for smooth 60fps animation loop without stale closures
   const beatRef = useRef<number>(0);
@@ -398,12 +404,13 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     setSummary(sessionSummary);
     pianoSynth.playSuccessChime();
 
-    // Auto-save to Firestore if already signed in
-    if (isSignedIn) {
+    // Auto-save to Firestore if signed in with Google, or to device if in Guest mode
+    if (isSignedIn || isGuest) {
       setSavingCloud(true);
       try {
         const res = await onCompleteSession(sessionSummary);
         setSavedToCloud(res.savedToCloud);
+        setSavedLocally(res.savedLocally);
       } catch (err) {
         console.error('Failed saving session:', err);
       } finally {
@@ -413,6 +420,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   }, [
     bestPreviousScore,
     inputMode,
+    isGuest,
     isSignedIn,
     lesson,
     onCompleteSession,
@@ -425,6 +433,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       setShowIntro(false);
       setSummary(null);
       setSavedToCloud(false);
+      setSavedLocally(false);
       setIsDemoMode(demo);
       resetProgressState();
       sessionStartTimeRef.current = performance.now();
@@ -1411,14 +1420,18 @@ export const PianoStage: React.FC<PianoStageProps> = ({
               </div>
             </div>
 
-            {/* Cloud sync status / Deferred Google Sign-In prompt */}
+            {/* Cloud / Guest Save status */}
             <div
               style={{
                 padding: '12px 14px',
                 borderRadius: 12,
-                background: savedToCloud ? 'var(--hand-right-soft)' : 'var(--accent-brass-soft)',
+                background:
+                  savedToCloud || savedLocally
+                    ? 'var(--hand-right-soft)'
+                    : 'var(--accent-brass-soft)',
                 marginBottom: 18,
                 display: 'flex',
+                flexWrap: 'wrap',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 10,
@@ -1426,38 +1439,70 @@ export const PianoStage: React.FC<PianoStageProps> = ({
               }}
             >
               {savingCloud ? (
-                <span>Menyimpan progres ke akun Google Anda...</span>
+                <span>Menyimpan progres Anda...</span>
               ) : savedToCloud ? (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, color: 'var(--hand-right)' }}>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontWeight: 600,
+                    color: 'var(--hand-right)',
+                  }}
+                >
                   <CheckCircle2 size={16} />
                   Progres & skor tersimpan otomatis di akun Google Anda.
+                </span>
+              ) : savedLocally ? (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontWeight: 600,
+                    color: 'var(--hand-right)',
+                  }}
+                >
+                  <CheckCircle2 size={16} />
+                  Progres tersimpan di perangkat ini (Mode Tamu / Guest).
                 </span>
               ) : (
                 <>
                   <span>
-                    {firebaseReady
-                      ? 'Masuk dengan Gmail agar skor & level tersimpan permanen di semua perangkat.'
-                      : 'Progres tercatat di sesi ini. Hubungkan login Google agar tersimpan permanen.'}
+                    Simpan progres Anda dengan <strong>Mode Tamu</strong> (tanpa Gmail) atau{' '}
+                    <strong>Google</strong> (sinkron antar perangkat).
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-accent btn-sm"
-                    onClick={async () => {
-                      if (firebaseReady) {
-                        setSavingCloud(true);
-                        try {
-                          const res = await onCompleteSession(summary);
-                          setSavedToCloud(res.savedToCloud);
-                        } finally {
-                          setSavingCloud(false);
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-emerald btn-sm"
+                      onClick={async () => {
+                        const res = await onCompleteSession(summary, { forceGuestSave: true });
+                        setSavedLocally(res.savedLocally);
+                      }}
+                    >
+                      Simpan sbg Tamu
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-accent btn-sm"
+                      onClick={async () => {
+                        if (firebaseReady) {
+                          setSavingCloud(true);
+                          try {
+                            const res = await onCompleteSession(summary);
+                            setSavedToCloud(res.savedToCloud);
+                          } finally {
+                            setSavingCloud(false);
+                          }
+                        } else {
+                          await onSignInPrompt();
                         }
-                      } else {
-                        await onSignInPrompt();
-                      }
-                    }}
-                  >
-                    Simpan dengan Google
-                  </button>
+                      }}
+                    >
+                      Simpan Google
+                    </button>
+                  </div>
                 </>
               )}
             </div>

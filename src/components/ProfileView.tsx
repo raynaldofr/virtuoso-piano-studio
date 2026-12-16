@@ -5,8 +5,10 @@ import {
   Flame,
   LogIn,
   LogOut,
+  RotateCcw,
   Sliders,
   Star,
+  UserCheck,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
@@ -19,27 +21,35 @@ import { formatDuration, getRankFromXp } from '../audio/noteUtils';
 
 interface ProfileViewProps {
   user: User | null;
+  isGuest: boolean;
+  guestName: string;
   profile: UserProfile | null;
   firebaseReady: boolean;
   progressMap: Record<string, LessonProgressRecord>;
   sessions: PracticeSessionRecord[];
   micSensitivity: number;
   onChangeMicSensitivity: (val: number) => void;
-  onLogin: () => void;
+  onLoginGoogle: () => void;
+  onLoginGuest: () => void;
   onLogout: () => void;
+  onResetGuest: () => void;
   onOpenSetupGuide: () => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
+  isGuest,
+  guestName,
   profile,
   firebaseReady,
   progressMap,
   sessions,
   micSensitivity,
   onChangeMicSensitivity,
-  onLogin,
+  onLoginGoogle,
+  onLoginGuest,
   onLogout,
+  onResetGuest,
   onOpenSetupGuide,
 }) => {
   const xp = profile?.xp ?? Object.values(progressMap).reduce((s, p) => s + p.stars * 45, 0);
@@ -54,7 +64,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             Profil Pianis & Riwayat Latihan
           </h1>
           <p className="section-sub">
-            Semua progres level, bintang lagu, dan riwayat sesi Anda disinkronkan per akun Google.
+            {user
+              ? 'Semua progres level, bintang lagu, dan riwayat sesi Anda tersinkron di akun Google.'
+              : isGuest
+                ? 'Anda sedang berada di Mode Tamu — progres tersimpan otomatis di perangkat ini tanpa perlu Gmail.'
+                : 'Masuk dengan Gmail untuk sinkronisasi cloud antar perangkat, atau pilih Mode Tamu untuk langsung menyimpan progres di perangkat ini.'}
           </p>
         </div>
       </div>
@@ -123,25 +137,118 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <span>Keluar dari Akun Google</span>
                 </button>
               </div>
+            ) : isGuest ? (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
+                  <div
+                    className="user-avatar"
+                    style={{
+                      width: 54,
+                      height: 54,
+                      fontSize: '1.2rem',
+                      background: 'var(--hand-right-soft)',
+                      color: 'var(--hand-right)',
+                    }}
+                  >
+                    <UserCheck size={24} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '1.08rem' }}>{guestName}</div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--hand-right)', fontWeight: 600 }}>
+                      Mode Tamu (Guest) · Tersimpan di Perangkat Ini
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gap: 8,
+                    marginBottom: 16,
+                  }}
+                >
+                  <div className="summary-stat-box">
+                    <div className="summary-stat-val">{xp}</div>
+                    <div className="summary-stat-lbl">Total XP</div>
+                  </div>
+                  <div className="summary-stat-box">
+                    <div className="summary-stat-val">{profile?.streakDays ?? 0}</div>
+                    <div className="summary-stat-lbl">Hari Streak</div>
+                  </div>
+                  <div className="summary-stat-box">
+                    <div className="summary-stat-val">{totalStars}</div>
+                    <div className="summary-stat-lbl">Bintang ★</div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <button
+                    type="button"
+                    id="profile-upgrade-google-btn"
+                    className="btn btn-primary"
+                    onClick={onLoginGoogle}
+                  >
+                    <LogIn size={15} />
+                    <span>Pindah ke Login Google (Sinkron Cloud)</span>
+                  </button>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={onResetGuest}
+                    >
+                      <RotateCcw size={14} />
+                      <span>Reset Progres Tamu</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={onLogout}
+                    >
+                      <LogOut size={14} />
+                      <span>Keluar Tamu</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
             ) : (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
                   <Award size={22} color="var(--accent-brass)" />
-                  <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Masuk dengan Akun Gmail</h2>
+                  <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Masuk untuk Menyimpan Progres</h2>
                 </div>
-                <p style={{ margin: '0 0 16px', fontSize: '0.88rem', color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
-                  Simpan progres level, rekor akurasi, dan riwayat latihan secara terpisah untuk
-                  setiap pengguna dan sinkron otomatis antara HP, tablet, dan web.
+                <p
+                  style={{
+                    margin: '0 0 16px',
+                    fontSize: '0.88rem',
+                    color: 'var(--ink-secondary)',
+                    lineHeight: 1.55,
+                  }}
+                >
+                  Pilih <strong>Login Google (Gmail)</strong> untuk sinkron antar HP, tablet, &
+                  web, atau langsung <strong>Masuk sebagai Tamu</strong> tanpa perlu akun Gmail.
                 </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
                   <button
                     type="button"
                     id="profile-google-signin-btn"
                     className="btn btn-primary"
-                    onClick={onLogin}
+                    onClick={onLoginGoogle}
                   >
                     <LogIn size={16} />
                     <span>Masuk dengan Google (Gmail)</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="profile-guest-signin-btn"
+                    className="btn btn-emerald"
+                    onClick={onLoginGuest}
+                  >
+                    <UserCheck size={16} />
+                    <span>Masuk sebagai Tamu (Tanpa Gmail)</span>
                   </button>
                   {!firebaseReady && (
                     <button
@@ -205,9 +312,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         {/* Right: Level Mastery + Practice Session History */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <section className="studio-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 14,
+              }}
+            >
               <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Penguasaan per Level</h2>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.82rem', fontWeight: 600, color: 'var(--accent-brass)' }}>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  color: 'var(--accent-brass)',
+                }}
+              >
                 <Flame size={15} />
                 {rank.title}
               </span>
@@ -245,7 +368,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     >
                       <div
                         style={{
-                          height: '100%',
+                          height: 100 + '%',
                           width: `${pct}%`,
                           background: pct === 100 ? 'var(--hand-right)' : 'var(--accent-brass)',
                           borderRadius: 999,
