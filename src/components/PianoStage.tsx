@@ -1,0 +1,1490 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  Headphones,
+  Mic,
+  MicOff,
+  Music2,
+  Pause,
+  Play,
+  Repeat,
+  RotateCcw,
+  Sliders,
+  Sparkles,
+  Star,
+  Usb,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import {
+  HandsMode,
+  InputMode,
+  Lesson,
+  PitchFrame,
+  PracticeMode,
+  SessionSummary,
+  StageViewMode,
+} from '../types/music';
+import { QWERTY_TO_MIDI, midiToNoteName } from '../audio/noteUtils';
+import { pianoSynth } from '../audio/pianoSynth';
+import { livePitchEngine, matchTargetNotes } from '../audio/pitchEngine';
+import { midiEngine } from '../audio/midiEngine';
+import { getTotalBeats } from '../data/curriculum';
+import { ScrollingGrandStaff, StepStatus } from './ScrollingGrandStaff';
+import { FallingNotesCanvas } from './FallingNotesCanvas';
+import { PianoKeyboard } from './PianoKeyboard';
+
+interface PianoStageProps {
+  lesson: Lesson;
+  initialViewMode: StageViewMode;
+  initialInputMode: InputMode;
+  micSensitivity: number;
+  bestPreviousScore: number;
+  hasNextLesson: boolean;
+  isSignedIn: boolean;
+  firebaseReady: boolean;
+  onExit: () => void;
+  onCompleteSession: (summary: SessionSummary) => Promise<{ savedToCloud: boolean }>;
+  onNextLesson: () => void;
+  onOpenCalibration: () => void;
+  onChangeViewPreference: (mode: StageViewMode) => void;
+  onChangeInputPreference: (mode: InputMode) => void;
+  onSignInPrompt: () => Promise<void>;
+}
+
+const TEMPO_PRESETS = [60, 75, 90, 100, 115];
+
+export const PianoStage: React.FC<PianoStageProps> = ({
+  lesson,
+  initialViewMode,
+  initialInputMode,
+  micSensitivity,
+  bestPreviousScore,
+  hasNextLesson,
+  isSignedIn,
+  firebaseReady,
+  onExit,
+  onCompleteSession,
+  onNextLesson,
+  onOpenCalibration,
+  onChangeViewPreference,
+  onChangeInputPreference,
+  onSignInPrompt,
+}) => {
+  // Visual & Practice Settings
+  const [viewMode, setViewMode] = useState<StageViewMode>(initialViewMode);
+  const [inputMode, setInputMode] = useState<InputMode>(initialInputMode);
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>('wait');
+  const [handFilter, setHandFilter] = useState<HandsMode>(
+    lesson.hands === 'both' ? 'both' : lesson.hands
+  );
+  const [tempoPercent, setTempoPercent] = useState<number>(100);
+  const [metronomeOn, setMetronomeOn] = useState<boolean>(true);
+  const [showNoteNames, setShowNoteNames] = useState<boolean>(lesson.levelNumber <= 3);
+  const [speakerMuted, setSpeakerMuted] = useState<boolean>(initialInputMode === 'mic');
+
+  // Loop A-B state in beats: [startBeat, endBeat]
+  const [loopRange, setLoopRange] = useState<[number, number] | null>(null);
+  const [loopAnchorBar, setLoopAnchorBar] = useState<number | null>(null);
+
+  // Playback lifecycle
+  const [showIntro, setShowIntro] = useState<boolean>(true);
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [countInBeat, setCountInBeat] = useState<number | null>(null);
+
+  // Live musical state
+  const [currentBeat, setCurrentBeat] = useState<number>(0);
+  const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
+  const [stepStatuses, setStepStatuses] = useState<StepStatus[]>(() =>
+    lesson.steps.map(() => 'pending')
+  );
+  const [score, setScore] = useState<number>(0);
+  const [combo, setCombo] = useState<number>(0);
+  const [perfectCount, setPerfectCount] = useState<number>(0);
+  const [goodCount, setGoodCount] = useState<number>(0);
+  const [missCount, setMissCount] = useState<number>(0);
+  const [feedbackPopup, setFeedbackPopup] = useState<{
+    id: number;
+    label: string;
+    tone: 'perfect' | 'good' | 'miss';
+  } | null>(null);
+
+  // Live Input signals
+  const [micActive, setMicActive] = useState<boolean>(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [midiDeviceCount, setMidiDeviceCount] = useState<number>(0);
+  const [pitchFrame, setPitchFrame] = useState<PitchFrame | null>(null);
+  const [touchMidis, setTouchMidis] = useState<number[]>([]);
+  const [midiMidis, setMidiMidis] = useState<number[]>([]);
+  const [demoMidis, setDemoMidis] = useState<number[]>([]);
+
+  // Post-session summary
+  const [summary, setSummary] = useState<SessionSummary | null>(null);
+  const [savingCloud, setSavingCloud] = useState<boolean>(false);
+  const [savedToCloud, setSavedToCloud] = useState<boolean>(false);
+
+  // Refs for smooth 60fps animation loop without stale closures
+  const beatRef = useRef<number>(0);
+  const stepIdxRef = useRef<number>(0);
+  const statusesRef = useRef<StepStatus[]>(lesson.steps.map(() => 'pending'));
+  const waitingSinceRef = useRef<number>(0);
+  const lastHitAtRef = useRef<number>(0);
+  const lastHitMidisRef = useRef<number[]>([]);
+  const lastMetronomeBeatRef = useRef<number>(-1);
+  const lastBackingStepRef = useRef<number>(-1);
+  const sessionStartTimeRef = useRef<number>(0);
+  const finishedRef = useRef<boolean>(false);
+  const statsRef = useRef({ score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, miss: 0 });
+  const pitchFrameRef = useRef<PitchFrame | null>(null);
+  const touchMidisRef = useRef<number[]>([]);
+  const midiMidisRef = useRef<number[]>([]);
+
+  const totalBeats = useMemo(() => getTotalBeats(lesson), [lesson]);
+  const beatsPerBar = lesson.timeSignature[0];
+  const totalBars = Math.max(1, Math.ceil(totalBeats / beatsPerBar));
+  const effectiveBpm = Math.round((lesson.bpm * tempoPercent) / 100);
+
+  // Compute keyboard framing slightly padded around lesson's note range
+  const { minMidi, maxMidi } = useMemo(() => {
+    const allMidis = lesson.steps.flatMap((s) => s.notes.map((n) => n.midi));
+    const low = Math.min(lesson.minMidi, ...allMidis);
+    const high = Math.max(lesson.maxMidi, ...allMidis);
+    const span = high - low;
+    if (span < 14) {
+      return { minMidi: Math.max(36, low - 2), maxMidi: Math.min(96, low + 14) };
+    }
+    return { minMidi: Math.max(36, low - 1), maxMidi: Math.min(96, high + 1) };
+  }, [lesson]);
+
+  // Reset state whenever lesson changes
+  useEffect(() => {
+    setHandFilter(lesson.hands === 'both' ? 'both' : lesson.hands);
+    setShowNoteNames(lesson.levelNumber <= 3);
+    setLoopRange(null);
+    setLoopAnchorBar(null);
+    setShowIntro(true);
+    setSummary(null);
+    setSavedToCloud(false);
+    resetProgressState();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lesson.id]);
+
+  // Keep synth mute state synced (during demo mode always unmute so user hears the demo!)
+  useEffect(() => {
+    pianoSynth.setMuted(isDemoMode ? false : speakerMuted);
+  }, [speakerMuted, isDemoMode]);
+
+  // Keep pitch engine sensitivity updated
+  useEffect(() => {
+    livePitchEngine.setSensitivity(micSensitivity);
+  }, [micSensitivity]);
+
+  const getFilteredTargetNotes = useCallback(
+    (stepIndex: number) => {
+      const step = lesson.steps[stepIndex];
+      if (!step) return [];
+      if (handFilter === 'both') return step.notes;
+      return step.notes.filter((n) => n.hand === handFilter);
+    },
+    [lesson.steps, handFilter]
+  );
+
+  const resetProgressState = useCallback(() => {
+    const startBeat = loopRange ? loopRange[0] : 0;
+    const firstIdx = Math.max(
+      0,
+      lesson.steps.findIndex((s) => s.beat >= startBeat - 0.001)
+    );
+    beatRef.current = startBeat;
+    stepIdxRef.current = firstIdx;
+    statusesRef.current = lesson.steps.map((_, i) => (i < firstIdx ? 'hit' : 'pending'));
+    waitingSinceRef.current = 0;
+    lastHitAtRef.current = 0;
+    lastHitMidisRef.current = [];
+    lastMetronomeBeatRef.current = -1;
+    lastBackingStepRef.current = -1;
+    finishedRef.current = false;
+    statsRef.current = { score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, miss: 0 };
+
+    setCurrentBeat(startBeat);
+    setActiveStepIndex(firstIdx);
+    setStepStatuses([...statusesRef.current]);
+    setScore(0);
+    setCombo(0);
+    setPerfectCount(0);
+    setGoodCount(0);
+    setMissCount(0);
+    setDemoMidis([]);
+    setFeedbackPopup(null);
+  }, [lesson.steps, loopRange]);
+
+  const triggerFeedback = useCallback((label: string, tone: 'perfect' | 'good' | 'miss') => {
+    setFeedbackPopup({ id: performance.now(), label, tone });
+  }, []);
+
+  // Microphone & MIDI input subscriptions
+  useEffect(() => {
+    let active = true;
+    const unsubPitch = livePitchEngine.subscribe((frame) => {
+      if (!active) return;
+      pitchFrameRef.current = frame;
+      setPitchFrame(frame);
+    });
+
+    const startMicIfNeeded = async () => {
+      if (inputMode === 'mic') {
+        setMicError(null);
+        try {
+          await livePitchEngine.start();
+          if (active) setMicActive(true);
+        } catch (err) {
+          if (active) {
+            setMicActive(false);
+            setMicError(
+              err instanceof Error
+                ? err.message
+                : 'Izin mikrofon ditolak. Aktifkan izin mikrofon di browser atau pindah ke Piano Layar.'
+            );
+          }
+        }
+      } else {
+        livePitchEngine.stop();
+        if (active) {
+          setMicActive(false);
+          pitchFrameRef.current = null;
+          setPitchFrame(null);
+        }
+      }
+    };
+
+    void startMicIfNeeded();
+
+    return () => {
+      active = false;
+      unsubPitch();
+      livePitchEngine.stop();
+      pianoSynth.stopAll();
+    };
+  }, [inputMode]);
+
+  useEffect(() => {
+    if (inputMode !== 'midi') {
+      midiMidisRef.current = [];
+      setMidiMidis([]);
+      return;
+    }
+
+    let unsubNotes = () => {};
+    let unsubDevices = () => {};
+
+    midiEngine
+      .connect()
+      .then((devices) => {
+        setMidiDeviceCount(devices.length);
+        unsubDevices = midiEngine.subscribeDevices((d) => setMidiDeviceCount(d.length));
+        unsubNotes = midiEngine.subscribeNotes((midi, velocity, isOn) => {
+          const next = midiEngine.getActiveMidis();
+          midiMidisRef.current = next;
+          setMidiMidis(next);
+          if (isOn) {
+            pianoSynth.playNote(midi, { velocity: Math.max(0.35, velocity) });
+          } else {
+            pianoSynth.releaseNote(midi);
+          }
+        });
+      })
+      .catch((err) => {
+        setMicError(err instanceof Error ? err.message : 'MIDI tidak tersedia di browser ini.');
+      });
+
+    return () => {
+      unsubNotes();
+      unsubDevices();
+    };
+  }, [inputMode]);
+
+  // Desktop QWERTY piano keyboard support (always available for fast testing!)
+  useEffect(() => {
+    const heldKeys = new Set<string>();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      if (e.code === 'Space' && !showIntro && !summary) {
+        e.preventDefault();
+        setIsPlaying((p) => !p);
+        return;
+      }
+
+      const k = e.key.toLowerCase();
+      const midi = QWERTY_TO_MIDI[k];
+      if (midi !== undefined && !heldKeys.has(k)) {
+        heldKeys.add(k);
+        pianoSynth.playNote(midi, { velocity: 0.78 });
+        touchMidisRef.current = [...new Set([...touchMidisRef.current, midi])];
+        setTouchMidis(touchMidisRef.current);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      const midi = QWERTY_TO_MIDI[k];
+      if (midi !== undefined) {
+        heldKeys.delete(k);
+        pianoSynth.releaseNote(midi);
+        touchMidisRef.current = touchMidisRef.current.filter((m) => m !== midi);
+        setTouchMidis(touchMidisRef.current);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [showIntro, summary]);
+
+  const handleVirtualKeyDown = useCallback((midi: number) => {
+    pianoSynth.unlock();
+    pianoSynth.playNote(midi, { velocity: 0.8 });
+    touchMidisRef.current = [...new Set([...touchMidisRef.current, midi])];
+    setTouchMidis(touchMidisRef.current);
+  }, []);
+
+  const handleVirtualKeyUp = useCallback((midi: number) => {
+    pianoSynth.releaseNote(midi);
+    touchMidisRef.current = touchMidisRef.current.filter((m) => m !== midi);
+    setTouchMidis(touchMidisRef.current);
+  }, []);
+
+  const finishLesson = useCallback(async () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    setIsPlaying(false);
+    setIsDemoMode(false);
+    setDemoMidis([]);
+
+    const { score: finalScore, maxCombo: finalMaxCombo, perfect, good, miss } = statsRef.current;
+    const judgedTotal = Math.max(1, perfect + good + miss);
+    const accuracy = Math.min(100, Math.round(((perfect + good * 0.75) / judgedTotal) * 100));
+    const stars = accuracy >= 92 ? 3 : accuracy >= 78 ? 2 : accuracy >= 60 ? 1 : 0;
+    const durationSec = Math.max(
+      5,
+      Math.round((performance.now() - (sessionStartTimeRef.current || performance.now())) / 1000)
+    );
+    const xpEarned = Math.round(35 + stars * 30 + Math.floor(accuracy * 0.5) + lesson.levelNumber * 12);
+
+    const sessionSummary: SessionSummary = {
+      lesson,
+      accuracy,
+      score: finalScore,
+      stars,
+      maxCombo: finalMaxCombo,
+      perfectCount: perfect,
+      goodCount: good,
+      missCount: miss,
+      tempoPercent,
+      inputMode,
+      durationSec,
+      xpEarned,
+      isNewBest: finalScore > bestPreviousScore,
+    };
+
+    setSummary(sessionSummary);
+    pianoSynth.playSuccessChime();
+
+    // Auto-save to Firestore if already signed in
+    if (isSignedIn) {
+      setSavingCloud(true);
+      try {
+        const res = await onCompleteSession(sessionSummary);
+        setSavedToCloud(res.savedToCloud);
+      } catch (err) {
+        console.error('Failed saving session:', err);
+      } finally {
+        setSavingCloud(false);
+      }
+    }
+  }, [
+    bestPreviousScore,
+    inputMode,
+    isSignedIn,
+    lesson,
+    onCompleteSession,
+    tempoPercent,
+  ]);
+
+  const startPractice = useCallback(
+    (demo = false) => {
+      pianoSynth.unlock();
+      setShowIntro(false);
+      setSummary(null);
+      setSavedToCloud(false);
+      setIsDemoMode(demo);
+      resetProgressState();
+      sessionStartTimeRef.current = performance.now();
+
+      if (demo || practiceMode === 'rhythm') {
+        // Play musical count-in before scrolling
+        setIsPlaying(false);
+        let beatNum = beatsPerBar;
+        setCountInBeat(beatNum);
+        const msPerBeat = (60 / effectiveBpm) * 1000;
+        pianoSynth.playMetronomeClick(true);
+
+        const tick = () => {
+          beatNum -= 1;
+          if (beatNum > 0) {
+            setCountInBeat(beatNum);
+            pianoSynth.playMetronomeClick(false);
+            setTimeout(tick, msPerBeat);
+          } else {
+            setCountInBeat(null);
+            sessionStartTimeRef.current = performance.now();
+            setIsPlaying(true);
+          }
+        };
+        setTimeout(tick, msPerBeat);
+      } else {
+        setCountInBeat(null);
+        setIsPlaying(true);
+      }
+    },
+    [beatsPerBar, effectiveBpm, practiceMode, resetProgressState]
+  );
+
+  // Combine currently sounding MIDI notes from active input(s)
+  const getCombinedSoundingMidis = useCallback((): number[] => {
+    const out = new Set<number>();
+    if (inputMode === 'mic' && pitchFrameRef.current) {
+      pitchFrameRef.current.activeMidis.forEach((m) => out.add(m));
+    }
+    midiMidisRef.current.forEach((m) => out.add(m));
+    touchMidisRef.current.forEach((m) => out.add(m));
+    return [...out];
+  }, [inputMode]);
+
+  // Main 60fps Interactive Stage Engine (Demo / Wait Mode / Flow Rhythm Mode)
+  useEffect(() => {
+    if (!isPlaying) return;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    const beatsPerSecond = effectiveBpm / 60;
+
+    const frameLoop = (now: number) => {
+      const dt = Math.min(0.08, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const loopEnd = loopRange ? loopRange[1] : totalBeats;
+      const loopStart = loopRange ? loopRange[0] : 0;
+
+      // Advance loop back to A when looping
+      if (loopRange && beatRef.current >= loopEnd) {
+        beatRef.current = loopStart;
+        const restartIdx = Math.max(
+          0,
+          lesson.steps.findIndex((s) => s.beat >= loopStart - 0.001)
+        );
+        stepIdxRef.current = restartIdx;
+        lastBackingStepRef.current = restartIdx - 1;
+        lastMetronomeBeatRef.current = Math.floor(loopStart) - 1;
+        statusesRef.current = lesson.steps.map((s, i) =>
+          s.beat >= loopStart && s.beat < loopEnd ? 'pending' : statusesRef.current[i]
+        );
+        setStepStatuses([...statusesRef.current]);
+        setActiveStepIndex(restartIdx);
+      }
+
+      // Skip steps that have no notes for the currently selected isolated hand
+      while (
+        stepIdxRef.current < lesson.steps.length &&
+        !isDemoMode &&
+        getFilteredTargetNotes(stepIdxRef.current).length === 0
+      ) {
+        const skippedStep = lesson.steps[stepIdxRef.current];
+        if (beatRef.current >= skippedStep.beat) {
+          // Play the isolated opposite hand softly as accompaniment!
+          if (!speakerMuted && lastBackingStepRef.current < stepIdxRef.current) {
+            skippedStep.notes.forEach((n) =>
+              pianoSynth.playNote(n.midi, {
+                velocity: 0.48,
+                durationSec: (n.durationBeats ?? skippedStep.durationBeats) / beatsPerSecond,
+                isBacking: true,
+              })
+            );
+            lastBackingStepRef.current = stepIdxRef.current;
+          }
+          stepIdxRef.current += 1;
+          setActiveStepIndex(stepIdxRef.current);
+        } else {
+          break;
+        }
+      }
+
+      const activeIdx = stepIdxRef.current;
+      const activeStep = lesson.steps[activeIdx];
+
+      // Metronome click in Demo or Rhythm mode
+      if ((isDemoMode || practiceMode === 'rhythm') && metronomeOn) {
+        const wholeBeat = Math.floor(beatRef.current);
+        if (wholeBeat > lastMetronomeBeatRef.current && wholeBeat >= 0) {
+          lastMetronomeBeatRef.current = wholeBeat;
+          pianoSynth.playMetronomeClick(wholeBeat % beatsPerBar === 0);
+        }
+      }
+
+      if (isDemoMode) {
+        // DEMO VIDEO MODE: Auto-plays every step cleanly with animated piano keys
+        beatRef.current += dt * beatsPerSecond;
+        if (activeStep && beatRef.current >= activeStep.beat) {
+          const stepNotes = activeStep.notes.map((n) => n.midi);
+          setDemoMidis(stepNotes);
+          activeStep.notes.forEach((n) =>
+            pianoSynth.playNote(n.midi, {
+              velocity: n.hand === 'right' ? 0.78 : 0.62,
+              durationSec: (n.durationBeats ?? activeStep.durationBeats) / beatsPerSecond,
+            })
+          );
+          if (activeStep.backingNotes) {
+            activeStep.backingNotes.forEach((bm) =>
+              pianoSynth.playNote(bm, {
+                velocity: 0.42,
+                durationSec: activeStep.durationBeats / beatsPerSecond,
+                isBacking: true,
+              })
+            );
+          }
+          statusesRef.current[activeIdx] = 'hit';
+          setStepStatuses([...statusesRef.current]);
+          stepIdxRef.current += 1;
+          setActiveStepIndex(stepIdxRef.current);
+        }
+
+        setCurrentBeat(beatRef.current);
+        if (!loopRange && beatRef.current >= totalBeats + 0.5) {
+          setIsPlaying(false);
+          setIsDemoMode(false);
+          setDemoMidis([]);
+          return;
+        }
+        rafId = requestAnimationFrame(frameLoop);
+        return;
+      }
+
+      const soundingMidis = getCombinedSoundingMidis();
+      const targetSpecs = activeStep ? getFilteredTargetNotes(activeIdx) : [];
+      const targetMidis = targetSpecs.map((n) => n.midi);
+      const isAcousticMic = inputMode === 'mic' && touchMidisRef.current.length === 0;
+
+      if (practiceMode === 'wait') {
+        // ============================================================
+        // WAIT MODE: Glides to target note, pauses until player hits it!
+        // ============================================================
+        if (activeStep && beatRef.current < activeStep.beat) {
+          beatRef.current = Math.min(activeStep.beat, beatRef.current + dt * beatsPerSecond * 1.15);
+        }
+
+        if (activeStep && beatRef.current >= activeStep.beat - 0.01) {
+          if (waitingSinceRef.current === 0) {
+            waitingSinceRef.current = now;
+            // Play opposite hand / backing notes softly on arrival if not muted
+            if (!speakerMuted && lastBackingStepRef.current < activeIdx) {
+              const otherHandNotes = activeStep.notes.filter(
+                (n) => handFilter !== 'both' && n.hand !== handFilter
+              );
+              otherHandNotes.forEach((n) =>
+                pianoSynth.playNote(n.midi, {
+                  velocity: 0.45,
+                  durationSec: (n.durationBeats ?? activeStep.durationBeats) / beatsPerSecond,
+                  isBacking: true,
+                })
+              );
+              activeStep.backingNotes?.forEach((bm) =>
+                pianoSynth.playNote(bm, {
+                  velocity: 0.35,
+                  durationSec: activeStep.durationBeats / beatsPerSecond,
+                  isBacking: true,
+                })
+              );
+              lastBackingStepRef.current = activeIdx;
+            }
+          }
+
+          const { matched } = matchTargetNotes(soundingMidis, targetMidis, isAcousticMic);
+
+          // Prevent instant double-trigger when consecutive steps share identical notes on acoustic sustain
+          const sameAsPrev =
+            targetMidis.length === lastHitMidisRef.current.length &&
+            targetMidis.every((m) => lastHitMidisRef.current.includes(m));
+          const minReattackMs = sameAsPrev ? (isAcousticMic ? 260 : 140) : 105;
+          const hasFreshOnset =
+            !isAcousticMic ||
+            !sameAsPrev ||
+            Boolean(
+              pitchFrameRef.current?.activeNotes.some(
+                (n) => targetMidis.includes(n.midi) && n.isOnset
+              )
+            ) ||
+            now - lastHitAtRef.current > 460;
+
+          if (matched && now - lastHitAtRef.current >= minReattackMs && hasFreshOnset) {
+            const waitMs = now - waitingSinceRef.current;
+            const isPerfect = waitMs < 950;
+
+            statusesRef.current[activeIdx] = 'hit';
+            setStepStatuses([...statusesRef.current]);
+
+            statsRef.current.combo += 1;
+            statsRef.current.maxCombo = Math.max(
+              statsRef.current.maxCombo,
+              statsRef.current.combo
+            );
+            if (isPerfect) {
+              statsRef.current.perfect += 1;
+              statsRef.current.score += 100 + statsRef.current.combo * 5;
+              triggerFeedback('PERFECT', 'perfect');
+            } else {
+              statsRef.current.good += 1;
+              statsRef.current.score += 75 + statsRef.current.combo * 3;
+              triggerFeedback('TEPAT', 'good');
+            }
+
+            setScore(statsRef.current.score);
+            setCombo(statsRef.current.combo);
+            setPerfectCount(statsRef.current.perfect);
+            setGoodCount(statsRef.current.good);
+
+            lastHitAtRef.current = now;
+            lastHitMidisRef.current = targetMidis;
+            waitingSinceRef.current = 0;
+
+            stepIdxRef.current += 1;
+            setActiveStepIndex(stepIdxRef.current);
+          }
+        } else if (!activeStep) {
+          beatRef.current += dt * beatsPerSecond;
+        }
+      } else {
+        // ============================================================
+        // RHYTHM FLOW MODE: Continuous playhead + real-time timing score
+        // ============================================================
+        beatRef.current += dt * beatsPerSecond;
+
+        if (activeStep) {
+          const beatDelta = beatRef.current - activeStep.beat;
+          const timeDeltaMs = (beatDelta / beatsPerSecond) * 1000;
+
+          // Backing accompaniment playback at beat crossing
+          if (!speakerMuted && beatDelta >= 0 && lastBackingStepRef.current < activeIdx) {
+            activeStep.backingNotes?.forEach((bm) =>
+              pianoSynth.playNote(bm, {
+                velocity: 0.36,
+                durationSec: activeStep.durationBeats / beatsPerSecond,
+                isBacking: true,
+              })
+            );
+            const otherHandNotes = activeStep.notes.filter(
+              (n) => handFilter !== 'both' && n.hand !== handFilter
+            );
+            otherHandNotes.forEach((n) =>
+              pianoSynth.playNote(n.midi, {
+                velocity: 0.45,
+                durationSec: (n.durationBeats ?? activeStep.durationBeats) / beatsPerSecond,
+                isBacking: true,
+              })
+            );
+            lastBackingStepRef.current = activeIdx;
+          }
+
+          // Timing window: [-260ms, +320ms]
+          if (timeDeltaMs >= -260 && timeDeltaMs <= 320) {
+            const { matched } = matchTargetNotes(soundingMidis, targetMidis, isAcousticMic);
+            if (matched && now - lastHitAtRef.current >= 95) {
+              const absErr = Math.abs(timeDeltaMs);
+              const isPerfect = absErr <= 145;
+              statusesRef.current[activeIdx] = 'hit';
+              setStepStatuses([...statusesRef.current]);
+
+              statsRef.current.combo += 1;
+              statsRef.current.maxCombo = Math.max(
+                statsRef.current.maxCombo,
+                statsRef.current.combo
+              );
+              if (isPerfect) {
+                statsRef.current.perfect += 1;
+                statsRef.current.score += 120 + statsRef.current.combo * 8;
+                triggerFeedback('PERFECT', 'perfect');
+              } else {
+                statsRef.current.good += 1;
+                statsRef.current.score += 80 + statsRef.current.combo * 4;
+                triggerFeedback('GOOD', 'good');
+              }
+
+              setScore(statsRef.current.score);
+              setCombo(statsRef.current.combo);
+              setPerfectCount(statsRef.current.perfect);
+              setGoodCount(statsRef.current.good);
+
+              lastHitAtRef.current = now;
+              lastHitMidisRef.current = targetMidis;
+              stepIdxRef.current += 1;
+              setActiveStepIndex(stepIdxRef.current);
+            }
+          } else if (timeDeltaMs > 320) {
+            // Missed step
+            statusesRef.current[activeIdx] = 'miss';
+            setStepStatuses([...statusesRef.current]);
+            statsRef.current.combo = 0;
+            statsRef.current.miss += 1;
+            setCombo(0);
+            setMissCount(statsRef.current.miss);
+            triggerFeedback('TERLEWAT', 'miss');
+            stepIdxRef.current += 1;
+            setActiveStepIndex(stepIdxRef.current);
+          }
+        }
+      }
+
+      setCurrentBeat(beatRef.current);
+
+      // Check completion (only when not looping)
+      if (!loopRange && stepIdxRef.current >= lesson.steps.length && beatRef.current >= totalBeats - 0.15) {
+        void finishLesson();
+        return;
+      }
+
+      rafId = requestAnimationFrame(frameLoop);
+    };
+
+    rafId = requestAnimationFrame(frameLoop);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    beatsPerBar,
+    effectiveBpm,
+    finishLesson,
+    getCombinedSoundingMidis,
+    getFilteredTargetNotes,
+    handFilter,
+    inputMode,
+    isDemoMode,
+    isPlaying,
+    lesson.steps,
+    loopRange,
+    metronomeOn,
+    practiceMode,
+    speakerMuted,
+    totalBeats,
+    triggerFeedback,
+  ]);
+
+  // Live combined pressed keys for visual display
+  const activeStep = lesson.steps[activeStepIndex];
+  const currentTargetNotes = useMemo(() => {
+    if (isDemoMode || !activeStep) return [];
+    return getFilteredTargetNotes(activeStepIndex);
+  }, [activeStep, activeStepIndex, getFilteredTargetNotes, isDemoMode]);
+
+  const combinedDetectedMidis = useMemo(() => {
+    if (isDemoMode) return demoMidis;
+    const set = new Set<number>();
+    if (inputMode === 'mic' && pitchFrame) {
+      pitchFrame.activeMidis.forEach((m) => set.add(m));
+    }
+    midiMidis.forEach((m) => set.add(m));
+    touchMidis.forEach((m) => set.add(m));
+    return [...set];
+  }, [demoMidis, inputMode, isDemoMode, midiMidis, pitchFrame, touchMidis]);
+
+  const { wrongMidis } = useMemo(() => {
+    if (isDemoMode || currentTargetNotes.length === 0) {
+      return { wrongMidis: [] as number[] };
+    }
+    return matchTargetNotes(
+      combinedDetectedMidis,
+      currentTargetNotes.map((n) => n.midi),
+      inputMode === 'mic' && touchMidis.length === 0
+    );
+  }, [combinedDetectedMidis, currentTargetNotes, inputMode, isDemoMode, touchMidis.length]);
+
+  const handleToggleLoop = () => {
+    const currentBar = Math.min(totalBars, Math.max(1, Math.floor(currentBeat / beatsPerBar) + 1));
+    if (loopRange) {
+      setLoopRange(null);
+      setLoopAnchorBar(null);
+    } else if (loopAnchorBar === null) {
+      setLoopAnchorBar(currentBar);
+    } else {
+      const startBar = Math.min(loopAnchorBar, currentBar);
+      const endBar = Math.max(loopAnchorBar, currentBar, startBar + 1);
+      setLoopRange([(startBar - 1) * beatsPerBar, Math.min(totalBeats, endBar * beatsPerBar)]);
+      setLoopAnchorBar(null);
+    }
+  };
+
+  const judgedTotal = perfectCount + goodCount + missCount;
+  const liveAccuracy =
+    judgedTotal > 0 ? Math.round(((perfectCount + goodCount * 0.75) / judgedTotal) * 100) : 100;
+  const progressPercent = Math.min(100, Math.round((currentBeat / Math.max(1, totalBeats)) * 100));
+
+  const targetHintLabel = useMemo(() => {
+    if (isDemoMode) return 'Mode Demo Video — dengarkan & perhatikan posisi jari';
+    if (!activeStep) return 'Selesai!';
+    const names = currentTargetNotes.map((n) => midiToNoteName(n.midi)).join(' + ');
+    if (activeStep.chordLabel && currentTargetNotes.length >= 2) {
+      return `Mainkan Akor ${activeStep.chordLabel} (${names})`;
+    }
+    return names ? `Mainkan nada ${names}` : 'Siap mengikuti irama';
+  }, [activeStep, currentTargetNotes, isDemoMode]);
+
+  return (
+    <div className="stage-shell" id="piano-concert-stage">
+      {/* Top Bar */}
+      <header className="stage-topbar">
+        <div className="stage-left-group">
+          <button
+            type="button"
+            id="stage-exit-btn"
+            className="stage-btn"
+            onClick={() => {
+              pianoSynth.stopAll();
+              livePitchEngine.stop();
+              onExit();
+            }}
+          >
+            <ArrowLeft size={16} />
+            <span>Keluar</span>
+          </button>
+
+          <div className="stage-title-wrap">
+            <h1 className="stage-lesson-title">{lesson.title}</h1>
+            <div className="stage-lesson-meta">
+              <span>Level {lesson.levelNumber}</span>
+              <span>•</span>
+              <span className="mono">{effectiveBpm} BPM</span>
+              <span>•</span>
+              <span>{lesson.keySignature}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="stage-right-group">
+          {/* Live Pitch & Volume Tuner Pill */}
+          <div className="pitch-pill" title="Deteksi nada live dari piano Anda">
+            {inputMode === 'mic' ? (
+              micActive ? (
+                <Mic size={15} color="#2ca87e" />
+              ) : (
+                <MicOff size={15} color="#e25d5f" />
+              )
+            ) : inputMode === 'midi' ? (
+              <Usb size={15} color="#4686c2" />
+            ) : (
+              <Music2 size={15} color="#d99b38" />
+            )}
+
+            <span className="pitch-pill-note">
+              {pitchFrame?.chordName
+                ? pitchFrame.chordName
+                : pitchFrame?.primary
+                  ? pitchFrame.primary.name
+                  : combinedDetectedMidis.length > 0
+                    ? midiToNoteName(combinedDetectedMidis[0])
+                    : '—'}
+            </span>
+
+            {inputMode === 'mic' && (
+              <div className="pitch-vu-track">
+                <div
+                  className="pitch-vu-fill"
+                  style={{ width: `${Math.round((pitchFrame?.rmsLevel ?? 0) * 100)}%` }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="stage-metrics">
+            <div>
+              <span className="stage-metric-val">{score}</span>
+              <span className="stage-metric-lbl">Skor</span>
+            </div>
+            <div>
+              <span className="stage-metric-val">{liveAccuracy}%</span>
+              <span className="stage-metric-lbl">Akurasi</span>
+            </div>
+            <div>
+              <span className="stage-metric-val">{combo}x</span>
+              <span className="stage-metric-lbl">Kombo</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Interactive Practice Controls Bar */}
+      <div className="stage-controls">
+        <div className="control-cluster">
+          <button
+            type="button"
+            id="stage-play-pause-btn"
+            className={`stage-btn ${isPlaying && !isDemoMode ? 'active-emerald' : 'active'}`}
+            onClick={() => {
+              if (showIntro) {
+                startPractice(false);
+              } else if (isDemoMode) {
+                startPractice(false);
+              } else {
+                setIsPlaying((p) => !p);
+              }
+            }}
+          >
+            {isPlaying && !isDemoMode ? <Pause size={15} /> : <Play size={15} />}
+            <span>{isPlaying && !isDemoMode ? 'Jeda' : 'Mainkan'}</span>
+          </button>
+
+          <button
+            type="button"
+            id="stage-restart-btn"
+            className="stage-btn"
+            onClick={() => startPractice(false)}
+            title="Ulangi dari awal"
+          >
+            <RotateCcw size={15} />
+          </button>
+
+          <button
+            type="button"
+            id="stage-demo-btn"
+            className={`stage-btn ${isDemoMode ? 'active' : ''}`}
+            onClick={() => {
+              if (isDemoMode) {
+                setIsDemoMode(false);
+                setIsPlaying(false);
+                setDemoMidis([]);
+              } else {
+                startPractice(true);
+              }
+            }}
+          >
+            <Headphones size={15} />
+            <span>{isDemoMode ? 'Stop Demo' : 'Demo'}</span>
+          </button>
+        </div>
+
+        <div className="control-divider" />
+
+        {/* Practice Mode: Wait vs Rhythm */}
+        <div className="control-cluster">
+          <div className="segmented" role="group" aria-label="Mode latihan">
+            <button
+              type="button"
+              className={practiceMode === 'wait' ? 'active' : ''}
+              onClick={() => setPracticeMode('wait')}
+            >
+              Mode Tunggu
+            </button>
+            <button
+              type="button"
+              className={practiceMode === 'rhythm' ? 'active' : ''}
+              onClick={() => setPracticeMode('rhythm')}
+            >
+              Mode Irama
+            </button>
+          </div>
+        </div>
+
+        {/* Visual View Mode: Hybrid / Not Balok / Falling Notes */}
+        <div className="control-cluster">
+          <div className="segmented" role="group" aria-label="Tampilan partitur">
+            <button
+              type="button"
+              className={viewMode === 'hybrid' ? 'active' : ''}
+              onClick={() => {
+                setViewMode('hybrid');
+                onChangeViewPreference('hybrid');
+              }}
+            >
+              Hybrid
+            </button>
+            <button
+              type="button"
+              className={viewMode === 'staff' ? 'active' : ''}
+              onClick={() => {
+                setViewMode('staff');
+                onChangeViewPreference('staff');
+              }}
+            >
+              Not Balok
+            </button>
+            <button
+              type="button"
+              className={viewMode === 'falling' ? 'active' : ''}
+              onClick={() => {
+                setViewMode('falling');
+                onChangeViewPreference('falling');
+              }}
+            >
+              Falling Notes
+            </button>
+          </div>
+        </div>
+
+        {/* Input Source Switcher */}
+        <div className="control-cluster">
+          <div className="segmented" role="group" aria-label="Sumber input piano">
+            <button
+              type="button"
+              className={inputMode === 'mic' ? 'active' : ''}
+              onClick={() => {
+                setInputMode('mic');
+                setSpeakerMuted(true);
+                onChangeInputPreference('mic');
+              }}
+            >
+              Mic Live
+            </button>
+            <button
+              type="button"
+              className={inputMode === 'midi' ? 'active' : ''}
+              onClick={() => {
+                setInputMode('midi');
+                setSpeakerMuted(false);
+                onChangeInputPreference('midi');
+              }}
+            >
+              MIDI{midiDeviceCount > 0 ? ` (${midiDeviceCount})` : ''}
+            </button>
+            <button
+              type="button"
+              className={inputMode === 'touch' ? 'active' : ''}
+              onClick={() => {
+                setInputMode('touch');
+                setSpeakerMuted(false);
+                onChangeInputPreference('touch');
+              }}
+            >
+              Layar
+            </button>
+          </div>
+
+          {inputMode === 'mic' && (
+            <button
+              type="button"
+              className="stage-btn"
+              onClick={onOpenCalibration}
+              title="Kalibrasi mikrofon ruangan"
+            >
+              <Sliders size={14} />
+              <span>Kalibrasi</span>
+            </button>
+          )}
+        </div>
+
+        <div className="control-divider" />
+
+        {/* Tempo, Hand Isolation, Loop, Metronome, Speaker */}
+        <div className="control-cluster">
+          <button
+            type="button"
+            className="stage-btn mono"
+            onClick={() => {
+              const idx = TEMPO_PRESETS.indexOf(tempoPercent);
+              const next = TEMPO_PRESETS[(idx + 1) % TEMPO_PRESETS.length];
+              setTempoPercent(next);
+            }}
+            title="Klik untuk ganti kecepatan tempo"
+          >
+            {tempoPercent}%
+          </button>
+
+          {lesson.hands === 'both' && (
+            <div className="segmented" role="group" aria-label="Isolasi tangan">
+              <button
+                type="button"
+                className={handFilter === 'both' ? 'active' : ''}
+                onClick={() => setHandFilter('both')}
+              >
+                2 Tangan
+              </button>
+              <button
+                type="button"
+                className={handFilter === 'right' ? 'active' : ''}
+                onClick={() => setHandFilter('right')}
+              >
+                Kanan
+              </button>
+              <button
+                type="button"
+                className={handFilter === 'left' ? 'active' : ''}
+                onClick={() => setHandFilter('left')}
+              >
+                Kiri
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className={`stage-btn ${loopRange || loopAnchorBar !== null ? 'active' : ''}`}
+            onClick={handleToggleLoop}
+            title="Loop bagian sulit (A-B)"
+          >
+            <Repeat size={14} />
+            <span>
+              {loopRange
+                ? `B${Math.floor(loopRange[0] / beatsPerBar) + 1}–${Math.ceil(loopRange[1] / beatsPerBar)}`
+                : loopAnchorBar !== null
+                  ? `Set B`
+                  : 'Loop'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`stage-btn ${showNoteNames ? 'active-blue' : ''}`}
+            onClick={() => setShowNoteNames((v) => !v)}
+            title="Tampilkan / sembunyikan huruf nada"
+          >
+            <Eye size={14} />
+            <span>Nada</span>
+          </button>
+
+          <button
+            type="button"
+            className={`stage-btn ${metronomeOn ? 'active-emerald' : ''}`}
+            onClick={() => setMetronomeOn((v) => !v)}
+            title="Metronom ketukan"
+          >
+            <span>Metronom</span>
+          </button>
+
+          <button
+            type="button"
+            className="stage-btn"
+            onClick={() => setSpeakerMuted((m) => !m)}
+            title={
+              speakerMuted
+                ? 'Suara piano aplikasi dimatikan (ideal untuk piano asli via mikrofon)'
+                : 'Suara piano aplikasi aktif'
+            }
+          >
+            {speakerMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+          </button>
+        </div>
+      </div>
+
+      {/* Inline Mic Error Warning if browser blocked microphone */}
+      {micError && inputMode === 'mic' && (
+        <div
+          role="alert"
+          style={{
+            background: '#4a1b1d',
+            color: '#ffdedf',
+            padding: '8px 16px',
+            fontSize: '0.82rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+          }}
+        >
+          <span>{micError}</span>
+          <button
+            type="button"
+            className="stage-btn"
+            onClick={() => {
+              setInputMode('touch');
+              setSpeakerMuted(false);
+              setMicError(null);
+            }}
+          >
+            Gunakan Piano Layar
+          </button>
+        </div>
+      )}
+
+      {/* Main Interactive Visual Viewport */}
+      <div className="stage-viewport">
+        {!showIntro && !summary && (
+          <div className="stage-prompt-overlay">
+            <Sparkles size={14} color="#d99b38" />
+            <span>{targetHintLabel}</span>
+          </div>
+        )}
+
+        {feedbackPopup && (
+          <div key={feedbackPopup.id} className={`feedback-badge ${feedbackPopup.tone}`}>
+            {feedbackPopup.label}
+          </div>
+        )}
+
+        {countInBeat !== null && (
+          <div className="countin-overlay">
+            <div className="countin-number">{countInBeat}</div>
+            <div className="countin-caption">Siapkan jari Anda di piano...</div>
+          </div>
+        )}
+
+        {(viewMode === 'hybrid' || viewMode === 'staff') && (
+          <div className={`staff-container mode-${viewMode}`}>
+            <ScrollingGrandStaff
+              lesson={lesson}
+              currentBeat={currentBeat}
+              stepStatuses={stepStatuses}
+              activeStepIndex={activeStepIndex}
+              showNoteNames={showNoteNames}
+              detectedMidis={combinedDetectedMidis}
+              loopRange={loopRange}
+              handFilter={handFilter}
+            />
+          </div>
+        )}
+
+        {(viewMode === 'hybrid' || viewMode === 'falling') && (
+          <div className="falling-container">
+            <FallingNotesCanvas
+              lesson={lesson}
+              currentBeat={currentBeat}
+              stepStatuses={stepStatuses}
+              activeStepIndex={activeStepIndex}
+              minMidi={minMidi}
+              maxMidi={maxMidi}
+              detectedMidis={combinedDetectedMidis}
+              showNoteNames={showNoteNames}
+              handFilter={handFilter}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Progress bar */}
+      <div className="stage-progress-track">
+        <div className="stage-progress-fill" style={{ width: `${progressPercent}%` }} />
+      </div>
+
+      {/* Sculpted Acoustic Piano Keyboard */}
+      <PianoKeyboard
+        minMidi={minMidi}
+        maxMidi={maxMidi}
+        targetNotes={currentTargetNotes}
+        pressedMidis={combinedDetectedMidis}
+        wrongMidis={wrongMidis}
+        showLabels={showNoteNames}
+        onKeyDown={handleVirtualKeyDown}
+        onKeyUp={handleVirtualKeyUp}
+      />
+
+      {/* Pre-Lesson Briefing Modal */}
+      {showIntro && (
+        <div className="modal-backdrop">
+          <div className="modal-card">
+            <div className="modal-header">
+              <div>
+                <div className="hero-kicker">
+                  Level {lesson.levelNumber} · {lesson.category}
+                </div>
+                <h2 className="modal-title" style={{ marginTop: 4 }}>
+                  {lesson.title}
+                </h2>
+              </div>
+              <span className="level-completion-pill">{lesson.bpm} BPM</span>
+            </div>
+
+            <p style={{ margin: '0 0 12px', color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+              {lesson.introSummary}
+            </p>
+
+            <ul className="tips-list">
+              {lesson.introTips.map((tip, i) => (
+                <li key={i}>{tip}</li>
+              ))}
+            </ul>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: 'var(--bg-canvas)',
+                border: '1px solid var(--border-subtle)',
+                marginBottom: 18,
+                fontSize: '0.84rem',
+              }}
+            >
+              <div>
+                <strong>Sumber Deteksi:</strong>{' '}
+                {inputMode === 'mic'
+                  ? 'Mikrofon Live (Piano Asli)'
+                  : inputMode === 'midi'
+                    ? 'Digital Piano MIDI'
+                    : 'Piano Layar / Keyboard'}
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onOpenCalibration}
+              >
+                <Sliders size={14} />
+                Kalibrasi Mic
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => startPractice(true)}
+              >
+                <Headphones size={16} />
+                Tonton & Dengar Demo
+              </button>
+              <button
+                type="button"
+                id="stage-start-lesson-btn"
+                className="btn btn-primary"
+                onClick={() => startPractice(false)}
+              >
+                <Play size={16} />
+                Mulai Bermain Sekarang
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Post-Performance Summary Modal */}
+      {summary && (
+        <div className="modal-backdrop">
+          <div className="modal-card">
+            <div style={{ textAlign: 'center', marginBottom: 14 }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  gap: 8,
+                  marginBottom: 10,
+                }}
+              >
+                {[1, 2, 3].map((idx) => (
+                  <Star
+                    key={idx}
+                    size={36}
+                    fill={idx <= summary.stars ? '#d99b38' : 'transparent'}
+                    color={idx <= summary.stars ? '#b87b22' : '#c9bfb3'}
+                    strokeWidth={1.8}
+                  />
+                ))}
+              </div>
+              <h2 className="modal-title">
+                {summary.stars === 3
+                  ? 'Permainan Luar Biasa!'
+                  : summary.stars === 2
+                    ? 'Sangat Bagus — Terus Asah!'
+                    : summary.stars === 1
+                      ? 'Lulus! Siap Sempurnakan Lagi'
+                      : 'Tetap Semangat — Coba Tempo Lebih Pelan'}
+              </h2>
+              <p style={{ margin: '6px 0 0', color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
+                {lesson.title} · +{summary.xpEarned} XP
+                {summary.isNewBest ? ' · Rekor Baru!' : ''}
+              </p>
+            </div>
+
+            <div className="summary-stats-grid">
+              <div className="summary-stat-box">
+                <div className="summary-stat-val">{summary.accuracy}%</div>
+                <div className="summary-stat-lbl">Akurasi</div>
+              </div>
+              <div className="summary-stat-box">
+                <div className="summary-stat-val">{summary.score}</div>
+                <div className="summary-stat-lbl">Skor</div>
+              </div>
+              <div className="summary-stat-box">
+                <div className="summary-stat-val">{summary.maxCombo}x</div>
+                <div className="summary-stat-lbl">Kombo Maks</div>
+              </div>
+            </div>
+
+            {/* Cloud sync status / Deferred Google Sign-In prompt */}
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: savedToCloud ? 'var(--hand-right-soft)' : 'var(--accent-brass-soft)',
+                marginBottom: 18,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                fontSize: '0.84rem',
+              }}
+            >
+              {savingCloud ? (
+                <span>Menyimpan progres ke akun Google Anda...</span>
+              ) : savedToCloud ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600, color: 'var(--hand-right)' }}>
+                  <CheckCircle2 size={16} />
+                  Progres & skor tersimpan otomatis di akun Google Anda.
+                </span>
+              ) : (
+                <>
+                  <span>
+                    {firebaseReady
+                      ? 'Masuk dengan Gmail agar skor & level tersimpan permanen di semua perangkat.'
+                      : 'Progres tercatat di sesi ini. Hubungkan login Google agar tersimpan permanen.'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-accent btn-sm"
+                    onClick={async () => {
+                      if (firebaseReady) {
+                        setSavingCloud(true);
+                        try {
+                          const res = await onCompleteSession(summary);
+                          setSavedToCloud(res.savedToCloud);
+                        } finally {
+                          setSavingCloud(false);
+                        }
+                      } else {
+                        await onSignInPrompt();
+                      }
+                    }}
+                  >
+                    Simpan dengan Google
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' }}>
+              <button type="button" className="btn btn-ghost" onClick={onExit}>
+                Kembali ke Kurikulum
+              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => startPractice(false)}
+                >
+                  <RotateCcw size={15} />
+                  Mainkan Lagi
+                </button>
+                {hasNextLesson && (
+                  <button type="button" className="btn btn-primary" onClick={onNextLesson}>
+                    Pelajaran Berikutnya
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,27 @@
+{
+  "name": "Virtuoso Piano Studio",
+  "short_name": "Virtuoso Piano",
+  "description": "Belajar piano interaktif dengan deteksi nada live via mikrofon, kurikulum bertahap, dan lagu terpandu.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#191614",
+  "theme_color": "#191614",
+  "lang": "id",
+  "categories": ["music", "education"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

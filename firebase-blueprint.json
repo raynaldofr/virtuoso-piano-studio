@@ -1,0 +1,232 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Profil pengguna pianis yang menyimpan identitas akun Google, total XP, streak harian, level terbuka, dan preferensi latihan.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID pemilik profil",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nama tampilan pengguna dari Google Sign-In",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "description": "Alamat Gmail pengguna",
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "URL foto profil Google",
+          "maxLength": 500
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Akumulasi poin pengalaman dari seluruh latihan"
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Jumlah hari latihan berturut-turut"
+        },
+        "lastPracticeDate": {
+          "type": "string",
+          "description": "Tanggal latihan terakhir format YYYY-MM-DD",
+          "maxLength": 20,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "unlockedLevel": {
+          "type": "integer",
+          "description": "Level tertinggi yang sudah terbuka (1 sampai 6)"
+        },
+        "freeAccessMode": {
+          "type": "boolean",
+          "description": "Jika aktif, pengguna dapat melompat ke semua level secara bebas"
+        },
+        "preferredViewMode": {
+          "type": "string",
+          "description": "Mode tampilan pilihan: hybrid, staff, atau falling",
+          "maxLength": 20,
+          "pattern": "^(hybrid|staff|falling)$"
+        },
+        "preferredInputMode": {
+          "type": "string",
+          "description": "Sumber input pilihan: mic, midi, atau touch",
+          "maxLength": 20,
+          "pattern": "^(mic|midi|touch)$"
+        },
+        "micSensitivity": {
+          "type": "number",
+          "description": "Sensitivitas mikrofon antara 0.2 dan 2.0"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp pembuatan profil",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp pembaruan terakhir",
+          "maxLength": 40
+        }
+      },
+      "required": ["uid", "displayName", "xp", "streakDays", "unlockedLevel", "updatedAt"]
+    },
+    "LessonProgress": {
+      "title": "Lesson Progress",
+      "description": "Catatan progres terbaik tiap pengguna pada setiap pelajaran atau lagu terpandu.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID pemilik catatan progres",
+          "maxLength": 128
+        },
+        "lessonId": {
+          "type": "string",
+          "description": "Identifier pelajaran atau lagu",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "levelNumber": {
+          "type": "integer",
+          "description": "Nomor level kurikulum (1-6)"
+        },
+        "bestAccuracy": {
+          "type": "integer",
+          "description": "Akurasi terbaik dalam persen (0-100)"
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Skor poin tertinggi yang pernah dicapai"
+        },
+        "stars": {
+          "type": "integer",
+          "description": "Jumlah bintang yang diperoleh (0-3)"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Status kelulusan pelajaran"
+        },
+        "attempts": {
+          "type": "integer",
+          "description": "Jumlah percobaan latihan"
+        },
+        "bestTempoPercent": {
+          "type": "integer",
+          "description": "Persentase tempo tercepat yang diselesaikan (40-150)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp pembaruan terakhir",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "lessonId",
+        "levelNumber",
+        "bestAccuracy",
+        "bestScore",
+        "stars",
+        "completed",
+        "attempts",
+        "updatedAt"
+      ]
+    },
+    "PracticeSession": {
+      "title": "Practice Session",
+      "description": "Log riwayat setiap sesi latihan piano yang diselesaikan pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID pemilik sesi",
+          "maxLength": 128
+        },
+        "lessonId": {
+          "type": "string",
+          "description": "Identifier pelajaran atau lagu",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "lessonTitle": {
+          "type": "string",
+          "description": "Judul pelajaran atau lagu",
+          "maxLength": 140
+        },
+        "levelNumber": {
+          "type": "integer",
+          "description": "Nomor level (1-6)"
+        },
+        "accuracy": {
+          "type": "integer",
+          "description": "Persentase akurasi sesi (0-100)"
+        },
+        "score": {
+          "type": "integer",
+          "description": "Total skor sesi"
+        },
+        "stars": {
+          "type": "integer",
+          "description": "Bintang sesi (0-3)"
+        },
+        "maxCombo": {
+          "type": "integer",
+          "description": "Kombo nada benar terpanjang"
+        },
+        "tempoPercent": {
+          "type": "integer",
+          "description": "Persentase tempo yang dipakai (40-150)"
+        },
+        "inputMode": {
+          "type": "string",
+          "description": "Mode input: mic, midi, atau touch",
+          "maxLength": 20,
+          "pattern": "^(mic|midi|touch)$"
+        },
+        "durationSec": {
+          "type": "integer",
+          "description": "Durasi sesi latihan dalam detik"
+        },
+        "playedAt": {
+          "type": "string",
+          "description": "ISO timestamp waktu sesi selesai",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "lessonId",
+        "lessonTitle",
+        "levelNumber",
+        "accuracy",
+        "score",
+        "stars",
+        "maxCombo",
+        "tempoPercent",
+        "inputMode",
+        "durationSec",
+        "playedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Profil pengguna pianis dan preferensi latihan pribadi"
+    },
+    "/lessonProgress/{progressId}": {
+      "schema": "LessonProgress",
+      "description": "Progres terbaik dan status kelulusan per pelajaran/lagu per pengguna"
+    },
+    "/practiceSessions/{sessionId}": {
+      "schema": "PracticeSession",
+      "description": "Riwayat sesi latihan pengguna untuk pelacakan peningkatan kemampuan"
+    }
+  }
+}
