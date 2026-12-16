@@ -1,0 +1,310 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Virtuoso Piano Studio — Namespaced Collections)
+// ===============================================================
+// Collection: pianoUsers
+// Document ID: {userId} (must match Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, 1..128) - owner Auth UID
+//   - displayName: string (required, 1..120) - Google display name
+//   - email: string (required, 0..160, empty or valid email) - Gmail address
+//   - photoURL: string (required, 0..500, empty or http(s) URL) - avatar URL
+//   - xp: int (required, 0..10000000, non-decreasing, <= +500 per update) - total XP
+//   - streakDays: int (required, 0..36500, <= +1 per update) - consecutive practice days
+//   - lastPracticeDate: string (required, '' or YYYY-MM-DD) - last practice date
+//   - unlockedLevel: int (required, 1..6, non-decreasing on update) - highest unlocked level
+//   - freeAccessMode: bool (required) - jump freely to any level toggle
+//   - preferredViewMode: string (required, 'hybrid' | 'staff' | 'falling')
+//   - preferredInputMode: string (required, 'mic' | 'midi' | 'touch')
+//   - micSensitivity: number (required, 0.2..2.0) - acoustic mic sensitivity
+//   - createdAt: string (required, immutable, ISO-8601 20..40) - creation timestamp
+//   - updatedAt: string (required, ISO-8601 20..40) - update timestamp
+//
+// Collection: pianoLessonProgress
+// Document ID: {uid}_{lessonId}
+// Fields:
+//   - ownerId: string (required, immutable, 1..128) - owner Auth UID
+//   - lessonId: string (required, immutable, 1..64, ^[a-zA-Z0-9_-]+$)
+//   - levelNumber: int (required, immutable, 1..6)
+//   - bestAccuracy: int (required, 0..100, non-decreasing on update)
+//   - bestScore: int (required, 0..1000000, non-decreasing on update)
+//   - stars: int (required, 0..3, non-decreasing on update)
+//   - completed: bool (required, cannot revert true -> false)
+//   - attempts: int (required, 1 on create, +1 on update, max 100000)
+//   - bestTempoPercent: int (required, 0..150, non-decreasing on update)
+//   - updatedAt: string (required, ISO-8601 20..40)
+//
+// Collection: pianoPracticeSessions
+// Document ID: auto-generated
+// Fields:
+//   - ownerId: string (required, immutable, 1..128) - owner Auth UID
+//   - lessonId: string (required, 1..64, ^[a-zA-Z0-9_-]+$)
+//   - lessonTitle: string (required, 1..140)
+//   - levelNumber: int (required, 1..6)
+//   - accuracy: int (required, 0..100)
+//   - score: int (required, 0..1000000)
+//   - stars: int (required, 0..3)
+//   - maxCombo: int (required, 0..10000)
+//   - tempoPercent: int (required, 40..150)
+//   - inputMode: string (required, 'mic' | 'midi' | 'touch')
+//   - durationSec: int (required, 1..14400)
+//   - playedAt: string (required, ISO-8601 20..40)
+//
+// ===============================================================
+// Access Matrix
+// ===============================================================
+// Collection: pianoUsers/{userId}
+//   get:    owner only (request.auth.uid == userId)
+//   list:   denied (prevents cross-user PII enumeration)
+//   create: owner only (uid == userId, xp == 0, streakDays == 0, unlockedLevel == 1)
+//   update: owner only -> mutable profile/progress/preference fields (uid & createdAt immutable)
+//   delete: denied (prevents reset/monotonicity bypass)
+//
+// Collection: pianoLessonProgress/{progressId}
+//   get:    owner only (null-safe on deterministic {uid}_{lessonId} prefix for existence checks)
+//   list:   owner only (resource.data.ownerId == request.auth.uid; aligned with where('ownerId', '==', uid))
+//   create: owner only (ownerId == request.auth.uid, docId == uid + '_' + lessonId, attempts == 1)
+//   update: owner only -> monotonic bestAccuracy/bestScore/stars/completed/bestTempoPercent, attempts + 1
+//   delete: denied (prevents reset/monotonicity bypass)
+//
+// Collection: pianoPracticeSessions/{sessionId}
+//   get:    owner only (resource != null && resource.data.ownerId == request.auth.uid)
+//   list:   owner only (resource.data.ownerId == request.auth.uid; aligned with where('ownerId', '==', uid))
+//   create: owner only (ownerId == request.auth.uid)
+//   update: denied (append-only practice session log)
+//   delete: denied (immutable practice history)
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // --- BEGIN VIRTUOSO PIANO STUDIO RULES ---
+    function pianoIsAuth() {
+      return request.auth != null;
+    }
+
+    function pianoIsOwner(userId) {
+      return pianoIsAuth() && request.auth.uid == userId;
+    }
+
+    function pianoImmutableUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function pianoValidEmail(email) {
+      return email is string
+        && email.size() <= 160
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function pianoValidUrl(url) {
+      return url is string
+        && url.size() <= 500
+        && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function pianoValidIso(ts) {
+      return ts is string
+        && ts.size() >= 20
+        && ts.size() <= 40
+        && ts.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{1,3})?(Z|[+-][0-9]{2}:[0-9]{2})$");
+    }
+
+    function isValidPianoUser(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'xp',
+          'streakDays',
+          'lastPracticeDate',
+          'unlockedLevel',
+          'freeAccessMode',
+          'preferredViewMode',
+          'preferredInputMode',
+          'micSensitivity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoURL',
+          'xp',
+          'streakDays',
+          'lastPracticeDate',
+          'unlockedLevel',
+          'freeAccessMode',
+          'preferredViewMode',
+          'preferredInputMode',
+          'micSensitivity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && (data.email == '' || pianoValidEmail(data.email))
+        && data.photoURL is string && (data.photoURL == '' || pianoValidUrl(data.photoURL))
+        && data.xp is int && data.xp >= 0 && data.xp <= 10000000
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 36500
+        && data.lastPracticeDate is string
+        && (data.lastPracticeDate == '' || data.lastPracticeDate.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
+        && data.unlockedLevel is int && data.unlockedLevel >= 1 && data.unlockedLevel <= 6
+        && data.freeAccessMode is bool
+        && data.preferredViewMode in ['hybrid', 'staff', 'falling']
+        && data.preferredInputMode in ['mic', 'midi', 'touch']
+        && data.micSensitivity is number && data.micSensitivity >= 0.2 && data.micSensitivity <= 2.0
+        && pianoValidIso(data.createdAt)
+        && pianoValidIso(data.updatedAt);
+    }
+
+    function isValidPianoProgress(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'lessonId',
+          'levelNumber',
+          'bestAccuracy',
+          'bestScore',
+          'stars',
+          'completed',
+          'attempts',
+          'bestTempoPercent',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'lessonId',
+          'levelNumber',
+          'bestAccuracy',
+          'bestScore',
+          'stars',
+          'completed',
+          'attempts',
+          'bestTempoPercent',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 64
+        && data.lessonId.matches("^[a-zA-Z0-9_-]+$")
+        && data.levelNumber is int && data.levelNumber >= 1 && data.levelNumber <= 6
+        && data.bestAccuracy is int && data.bestAccuracy >= 0 && data.bestAccuracy <= 100
+        && data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 1000000
+        && data.stars is int && data.stars >= 0 && data.stars <= 3
+        && data.completed is bool
+        && data.attempts is int && data.attempts >= 1 && data.attempts <= 100000
+        && data.bestTempoPercent is int && data.bestTempoPercent >= 0 && data.bestTempoPercent <= 150
+        && pianoValidIso(data.updatedAt);
+    }
+
+    function isValidPianoSession(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'lessonId',
+          'lessonTitle',
+          'levelNumber',
+          'accuracy',
+          'score',
+          'stars',
+          'maxCombo',
+          'tempoPercent',
+          'inputMode',
+          'durationSec',
+          'playedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'lessonId',
+          'lessonTitle',
+          'levelNumber',
+          'accuracy',
+          'score',
+          'stars',
+          'maxCombo',
+          'tempoPercent',
+          'inputMode',
+          'durationSec',
+          'playedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 64
+        && data.lessonId.matches("^[a-zA-Z0-9_-]+$")
+        && data.lessonTitle is string && data.lessonTitle.size() >= 1 && data.lessonTitle.size() <= 140
+        && data.levelNumber is int && data.levelNumber >= 1 && data.levelNumber <= 6
+        && data.accuracy is int && data.accuracy >= 0 && data.accuracy <= 100
+        && data.score is int && data.score >= 0 && data.score <= 1000000
+        && data.stars is int && data.stars >= 0 && data.stars <= 3
+        && data.maxCombo is int && data.maxCombo >= 0 && data.maxCombo <= 10000
+        && data.tempoPercent is int && data.tempoPercent >= 40 && data.tempoPercent <= 150
+        && data.inputMode in ['mic', 'midi', 'touch']
+        && data.durationSec is int && data.durationSec >= 1 && data.durationSec <= 14400
+        && pianoValidIso(data.playedAt);
+    }
+
+    match /pianoUsers/{userId} {
+      allow get: if pianoIsOwner(userId);
+      allow list: if false;
+      allow create: if pianoIsOwner(userId)
+        && isValidPianoUser(request.resource.data)
+        && request.resource.data.uid == userId
+        && request.resource.data.xp == 0
+        && request.resource.data.streakDays == 0
+        && request.resource.data.unlockedLevel == 1;
+      allow update: if pianoIsOwner(userId)
+        && isValidPianoUser(request.resource.data)
+        && pianoImmutableUnchanged(['uid', 'createdAt'])
+        && request.resource.data.xp >= resource.data.xp
+        && request.resource.data.xp <= resource.data.xp + 500
+        && request.resource.data.streakDays <= resource.data.streakDays + 1
+        && request.resource.data.unlockedLevel >= resource.data.unlockedLevel;
+      allow delete: if false;
+    }
+
+    match /pianoLessonProgress/{progressId} {
+      allow get: if pianoIsAuth()
+        && (
+          (resource == null
+            && progressId.size() > request.auth.uid.size() + 1
+            && progressId[0:request.auth.uid.size() + 1] == request.auth.uid + '_')
+          || (resource != null && resource.data.ownerId == request.auth.uid)
+        );
+      allow list: if pianoIsAuth()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if pianoIsAuth()
+        && isValidPianoProgress(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.attempts == 1
+        && progressId == request.auth.uid + '_' + request.resource.data.lessonId;
+      allow update: if pianoIsAuth()
+        && resource.data.ownerId == request.auth.uid
+        && isValidPianoProgress(request.resource.data)
+        && pianoImmutableUnchanged(['ownerId', 'lessonId', 'levelNumber'])
+        && request.resource.data.attempts == resource.data.attempts + 1
+        && request.resource.data.bestAccuracy >= resource.data.bestAccuracy
+        && request.resource.data.bestScore >= resource.data.bestScore
+        && request.resource.data.stars >= resource.data.stars
+        && request.resource.data.bestTempoPercent >= resource.data.bestTempoPercent
+        && (!resource.data.completed || request.resource.data.completed);
+      allow delete: if false;
+    }
+
+    match /pianoPracticeSessions/{sessionId} {
+      allow get: if pianoIsAuth()
+        && resource != null
+        && resource.data.ownerId == request.auth.uid;
+      allow list: if pianoIsAuth()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if pianoIsAuth()
+        && isValidPianoSession(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if false;
+    }
+    // --- END VIRTUOSO PIANO STUDIO RULES ---
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

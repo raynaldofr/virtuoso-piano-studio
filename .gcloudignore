@@ -1,0 +1,8 @@
+.git/
+.github/
+.env
+.env.*
+.DS_Store
+*.log
+node_modules/.cache/
+.cache/
