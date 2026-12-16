@@ -54,7 +54,7 @@ Buka `http://localhost:5173` di browser Anda.
 2. Aktifkan **Authentication → Sign-in method → Google**.
 3. Aktifkan **Cloud Firestore** (buat database baru).
 4. Tambahkan **Web App**, lalu salin konfigurasi SDK ke `firebase-applet-config.json` (atau salin `.env.example` menjadi `.env.local` dan isi `VITE_FIREBASE_*`).
-5. Terapkan aturan keamanan dari file `firestore.rules` (koleksi `users`, `lessonProgress`, dan `practiceSessions` otomatis terisolasi per `request.auth.uid`).
+5. Terapkan blok aturan keamanan dari file `firestore.rules` (koleksi `pianoUsers`, `pianoLessonProgress`, dan `pianoPracticeSessions` otomatis terisolasi per `request.auth.uid` dan aman digabung di project Firebase bersama).
 6. Tambahkan domain deployment Anda ke **Firebase Auth → Settings → Authorized domains**.
 
 ---

@@ -71,11 +71,15 @@ export function buildDefaultUserProfile(user: User): UserProfile {
   };
 }
 
-/** In-flight deduplication map so concurrent callers never race to create /users/{uid} */
+const COL_USERS = 'pianoUsers';
+const COL_PROGRESS = 'pianoLessonProgress';
+const COL_SESSIONS = 'pianoPracticeSessions';
+
+/** In-flight deduplication map so concurrent callers never race to create /pianoUsers/{uid} */
 const ensureProfileInFlight = new Map<string, Promise<UserProfile>>();
 
 /**
- * Atomically ensures the authenticated user has a profile document under /users/{uid}.
+ * Atomically ensures the authenticated user has a profile document under /pianoUsers/{uid}.
  * Uses a per-UID in-flight promise cache and Firestore transaction so concurrent
  * onAuthStateChanged + Deferred Sign-In + preference updates never conflict on createdAt.
  */
@@ -86,8 +90,8 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
   if (existingPromise) return existingPromise;
 
   const firestore = db;
-  const path = `users/${user.uid}`;
-  const ref = doc(firestore, 'users', user.uid);
+  const path = `${COL_USERS}/${user.uid}`;
+  const ref = doc(firestore, COL_USERS, user.uid);
 
   const task = (async (): Promise<UserProfile> => {
     try {
@@ -117,8 +121,8 @@ export function subscribeUserProfile(
   onError?: (err: unknown) => void
 ): Unsubscribe {
   if (!db) return () => {};
-  const path = `users/${uid}`;
-  const ref = doc(db, 'users', uid);
+  const path = `${COL_USERS}/${uid}`;
+  const ref = doc(db, COL_USERS, uid);
 
   return onSnapshot(
     ref,
@@ -138,8 +142,8 @@ export function subscribeLessonProgress(
   onError?: (err: unknown) => void
 ): Unsubscribe {
   if (!db) return () => {};
-  const path = 'lessonProgress';
-  const q = query(collection(db, 'lessonProgress'), where('ownerId', '==', uid));
+  const path = COL_PROGRESS;
+  const q = query(collection(db, COL_PROGRESS), where('ownerId', '==', uid));
 
   return onSnapshot(
     q,
@@ -164,9 +168,9 @@ export function subscribePracticeSessions(
   onError?: (err: unknown) => void
 ): Unsubscribe {
   if (!db) return () => {};
-  const path = 'practiceSessions';
+  const path = COL_SESSIONS;
   const q = query(
-    collection(db, 'practiceSessions'),
+    collection(db, COL_SESSIONS),
     where('ownerId', '==', uid),
     limit(40)
   );
@@ -207,9 +211,9 @@ export function computeUnlockedLevel(
 /**
  * Persists a completed lesson/song performance to Firestore using authoritative server reads
  * (safe even right after Deferred Sign-In before React state listeners hydrate):
- * 1. Atomically reads & upserts /lessonProgress/{uid}_{lessonId}
- * 2. Appends /practiceSessions/{autoId}
- * 3. Reads authoritative /users/{uid} and updates XP, daily streak, and unlockedLevel
+ * 1. Atomically reads & upserts /pianoLessonProgress/{uid}_{lessonId}
+ * 2. Appends /pianoPracticeSessions/{autoId}
+ * 3. Reads authoritative /pianoUsers/{uid} and updates XP, daily streak, and unlockedLevel
  */
 export async function saveSessionToFirestore(
   user: User,
@@ -240,10 +244,10 @@ export async function saveSessionToFirestore(
   // Ensure user profile exists atomically before updating
   await ensureUserProfile(user);
 
-  // 1. Authoritative read-modify-write for /lessonProgress/{uid}_{lessonId}
+  // 1. Authoritative read-modify-write for /pianoLessonProgress/{uid}_{lessonId}
   const progressDocId = `${user.uid}_${summary.lesson.id}`;
-  const progressPath = `lessonProgress/${progressDocId}`;
-  const progressRef = doc(firestore, 'lessonProgress', progressDocId);
+  const progressPath = `${COL_PROGRESS}/${progressDocId}`;
+  const progressRef = doc(firestore, COL_PROGRESS, progressDocId);
 
   let updatedProgress: LessonProgressRecord;
   try {
@@ -291,18 +295,18 @@ export async function saveSessionToFirestore(
   };
 
   try {
-    await addDoc(collection(firestore, 'practiceSessions'), sessionRecord);
+    await addDoc(collection(firestore, COL_SESSIONS), sessionRecord);
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, 'practiceSessions');
+    handleFirestoreError(err, OperationType.CREATE, COL_SESSIONS);
   }
 
-  // 3. Authoritatively compute unlockedLevel across all user's lessonProgress docs
+  // 3. Authoritatively compute unlockedLevel across all user's pianoLessonProgress docs
   let mergedProgress: Record<string, LessonProgressRecord> = {
     [summary.lesson.id]: updatedProgress,
   };
   try {
     const allSnap = await getDocs(
-      query(collection(firestore, 'lessonProgress'), where('ownerId', '==', user.uid))
+      query(collection(firestore, COL_PROGRESS), where('ownerId', '==', user.uid))
     );
     const loaded: Record<string, LessonProgressRecord> = {};
     allSnap.forEach((docSnap) => {
@@ -312,12 +316,12 @@ export async function saveSessionToFirestore(
     loaded[summary.lesson.id] = updatedProgress;
     mergedProgress = loaded;
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'lessonProgress');
+    handleFirestoreError(err, OperationType.LIST, COL_PROGRESS);
   }
 
-  // 4. Authoritative transaction update on /users/{uid} preserving createdAt & monotonicity
-  const userPath = `users/${user.uid}`;
-  const userRef = doc(firestore, 'users', user.uid);
+  // 4. Authoritative transaction update on /pianoUsers/{uid} preserving createdAt & monotonicity
+  const userPath = `${COL_USERS}/${user.uid}`;
+  const userRef = doc(firestore, COL_USERS, user.uid);
   let updatedProfile: UserProfile;
 
   try {
@@ -369,7 +373,7 @@ export async function saveSessionToFirestore(
 
 /**
  * Updates only the user's mutable preference fields via updateDoc after guaranteeing
- * the /users/{uid} profile document exists. Never overwrites createdAt, xp, or unlockedLevel.
+ * the /pianoUsers/{uid} profile document exists. Never overwrites createdAt, xp, or unlockedLevel.
  */
 export async function updateUserPreferences(
   user: User,
@@ -400,9 +404,9 @@ export async function updateUserPreferences(
     sanitized.micSensitivity = clampNum(patch.micSensitivity, 0.2, 2.0);
   }
 
-  const path = `users/${user.uid}`;
+  const path = `${COL_USERS}/${user.uid}`;
   try {
-    await updateDoc(doc(db, 'users', user.uid), sanitized);
+    await updateDoc(doc(db, COL_USERS, user.uid), sanitized);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }

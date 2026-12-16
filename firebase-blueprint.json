@@ -118,7 +118,7 @@
         },
         "bestTempoPercent": {
           "type": "integer",
-          "description": "Persentase tempo tercepat yang diselesaikan (40-150)"
+          "description": "Persentase tempo tercepat yang diselesaikan (0-150)"
         },
         "updatedAt": {
           "type": "string",
@@ -216,15 +216,15 @@
     }
   },
   "firestore": {
-    "/users/{userId}": {
+    "/pianoUsers/{userId}": {
       "schema": "UserProfile",
-      "description": "Profil pengguna pianis dan preferensi latihan pribadi"
+      "description": "Profil pengguna pianis dan preferensi latihan pribadi (namespaced agar aman di shared project)"
     },
-    "/lessonProgress/{progressId}": {
+    "/pianoLessonProgress/{progressId}": {
       "schema": "LessonProgress",
       "description": "Progres terbaik dan status kelulusan per pelajaran/lagu per pengguna"
     },
-    "/practiceSessions/{sessionId}": {
+    "/pianoPracticeSessions/{sessionId}": {
       "schema": "PracticeSession",
       "description": "Riwayat sesi latihan pengguna untuk pelacakan peningkatan kemampuan"
     }
