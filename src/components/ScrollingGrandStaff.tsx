@@ -306,17 +306,30 @@ export const ScrollingGrandStaff: React.FC<ScrollingGrandStaffProps> = ({
           }
         }
 
-        // Note name or finger label below/inside note
+        // Show BOTH note name AND finger number (1-5) so hand positioning is always clear!
         if (!isMutedHand) {
-          ctx.textAlign = 'center';
+          const isStackedChord = step.notes.filter((n) => n.hand === note.hand).length >= 2;
           if (showNoteNames) {
-            ctx.font = '700 9px "JetBrains Mono", monospace';
+            ctx.font = '700 8px "JetBrains Mono", monospace';
             ctx.fillStyle = isActive ? '#8f5d12' : '#4a433c';
-            ctx.fillText(midiToNoteName(note.midi), x, y + ry + 11);
-          } else if (note.finger) {
-            ctx.font = '700 9px "JetBrains Mono", monospace';
-            ctx.fillStyle = '#6f655a';
-            ctx.fillText(String(note.finger), x, y + ry + 11);
+            if (isStackedChord) {
+              ctx.textAlign = 'left';
+              ctx.fillText(midiToNoteName(note.midi), x + rx + 4, y + 3);
+            } else {
+              ctx.textAlign = 'center';
+              ctx.fillText(midiToNoteName(note.midi), x, y + ry + 10);
+            }
+          }
+          if (note.finger) {
+            ctx.textAlign = 'center';
+            const fingerY = isStackedChord
+              ? y - ry - 3
+              : showNoteNames
+                ? y - ry - 5
+                : y + ry + 11;
+            ctx.font = '700 8.5px "JetBrains Mono", monospace';
+            ctx.fillStyle = note.hand === 'left' ? '#275b8c' : '#1d7a5a';
+            ctx.fillText(String(note.finger), isStackedChord ? x - rx - 5 : x, isStackedChord ? y + 3 : fingerY);
           }
         }
 

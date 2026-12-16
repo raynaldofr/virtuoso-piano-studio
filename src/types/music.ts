@@ -33,6 +33,10 @@ export interface Lesson {
   levelNumber: number;
   orderInLevel: number;
   isSong: boolean;
+  /** True for unlocked Free-Play Repertoire (Anime, Ghibli, Taylor Swift, Indie Pop) */
+  isFreePlaySong?: boolean;
+  /** Optional style tag for Free-Play filtering (e.g. 'Ghibli', 'Pop', 'Anime', 'Ballad') */
+  styleTag?: 'Ghibli' | 'Pop' | 'Anime' | 'Ballad' | 'Klasik';
   title: string;
   subtitle: string;
   composer: string;
@@ -46,6 +50,8 @@ export interface Lesson {
   /** Suggested visible keyboard range */
   minMidi: number;
   maxMidi: number;
+  /** Explicit starting hand placement coaching text */
+  handPositionHint?: string;
   introSummary: string;
   introTips: string[];
   steps: LessonStep[];

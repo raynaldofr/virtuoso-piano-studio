@@ -3,6 +3,8 @@ import {
   ArrowLeft,
   CheckCircle2,
   Eye,
+  Gauge,
+  Hand as HandIcon,
   Headphones,
   Mic,
   MicOff,
@@ -35,6 +37,7 @@ import { getTotalBeats } from '../data/curriculum';
 import { ScrollingGrandStaff, StepStatus } from './ScrollingGrandStaff';
 import { FallingNotesCanvas } from './FallingNotesCanvas';
 import { PianoKeyboard } from './PianoKeyboard';
+import { HandPositionGuide, computeDualHandGuidance } from './HandPositionGuide';
 
 interface PianoStageProps {
   lesson: Lesson;
@@ -86,8 +89,10 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     lesson.hands === 'both' ? 'both' : lesson.hands
   );
   const [tempoPercent, setTempoPercent] = useState<number>(100);
+  const [autoTempo, setAutoTempo] = useState<boolean>(false);
   const [metronomeOn, setMetronomeOn] = useState<boolean>(true);
-  const [showNoteNames, setShowNoteNames] = useState<boolean>(lesson.levelNumber <= 3);
+  const [showNoteNames, setShowNoteNames] = useState<boolean>(lesson.levelNumber <= 3 || Boolean(lesson.isFreePlaySong));
+  const [showHandGuide, setShowHandGuide] = useState<boolean>(true);
   const [speakerMuted, setSpeakerMuted] = useState<boolean>(initialInputMode === 'mic');
 
   // Loop A-B state in beats: [startBeat, endBeat]
@@ -123,6 +128,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   const [micError, setMicError] = useState<string | null>(null);
   const [midiDeviceCount, setMidiDeviceCount] = useState<number>(0);
   const [midiDeviceName, setMidiDeviceName] = useState<string>('');
+  const [sustainDown, setSustainDown] = useState<boolean>(false);
   const [midiError, setMidiError] = useState<string | null>(null);
   const [pitchFrame, setPitchFrame] = useState<PitchFrame | null>(null);
   const [touchMidis, setTouchMidis] = useState<number[]>([]);
@@ -171,7 +177,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   // Reset state whenever lesson changes
   useEffect(() => {
     setHandFilter(lesson.hands === 'both' ? 'both' : lesson.hands);
-    setShowNoteNames(lesson.levelNumber <= 3);
+    setShowNoteNames(lesson.levelNumber <= 3 || Boolean(lesson.isFreePlaySong));
     setLoopRange(null);
     setLoopAnchorBar(null);
     setShowIntro(true);
@@ -290,12 +296,15 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       midiMidisRef.current = [];
       setMidiMidis([]);
       setMidiError(null);
+      setSustainDown(false);
+      pianoSynth.setSustainPedal(false);
       return;
     }
 
     let active = true;
     let unsubNotes = () => {};
     let unsubDevices = () => {};
+    let unsubPedal = () => {};
     setMidiError(null);
 
     midiEngine
@@ -307,6 +316,10 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         unsubDevices = midiEngine.subscribeDevices((d) => {
           setMidiDeviceCount(d.length);
           setMidiDeviceName(d[0]?.name || '');
+        });
+        unsubPedal = midiEngine.subscribePedal((down) => {
+          setSustainDown(down);
+          pianoSynth.setSustainPedal(down);
         });
         unsubNotes = midiEngine.subscribeNotes((midi, velocity, isOn) => {
           const next = midiEngine.getActiveMidis();
@@ -330,6 +343,8 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       active = false;
       unsubNotes();
       unsubDevices();
+      unsubPedal();
+      pianoSynth.setSustainPedal(false);
     };
   }, [inputMode]);
 
@@ -523,8 +538,20 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       const loopEnd = loopRange ? loopRange[1] : totalBeats;
       const loopStart = loopRange ? loopRange[0] : 0;
 
-      // Advance loop back to A when looping
+      // Advance loop back to A when looping (+ Auto-Tempo speed ramp if accurate!)
       if (loopRange && beatRef.current >= loopEnd) {
+        if (autoTempo && !isDemoMode && tempoPercent < 100) {
+          const loopSteps = lesson.steps.filter((s) => s.beat >= loopStart && s.beat < loopEnd);
+          const loopHit = loopSteps.filter((_, idx) => {
+            const realIdx = lesson.steps.indexOf(loopSteps[idx]);
+            return statusesRef.current[realIdx] === 'hit';
+          }).length;
+          if (loopSteps.length > 0 && loopHit / loopSteps.length >= 0.88) {
+            const nextTempo = Math.min(100, tempoPercent + 10);
+            setTempoPercent(nextTempo);
+            triggerFeedback(`TEMPO NAIK → ${nextTempo}%`, 'perfect');
+          }
+        }
         beatRef.current = loopStart;
         const restartIdx = Math.max(
           0,
@@ -804,6 +831,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     rafId = requestAnimationFrame(frameLoop);
     return () => cancelAnimationFrame(rafId);
   }, [
+    autoTempo,
     beatsPerBar,
     effectiveBpm,
     finishLesson,
@@ -818,9 +846,37 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     metronomeOn,
     practiceMode,
     speakerMuted,
+    tempoPercent,
     totalBeats,
     triggerFeedback,
   ]);
+
+  // Real-time Dual-Hand & Finger Positioning guidance (tracks active step & upcoming Thumb-Under/shifts)
+  const handGuidance = useMemo(
+    () => computeDualHandGuidance(lesson, showIntro ? 0 : activeStepIndex, handFilter),
+    [activeStepIndex, handFilter, lesson, showIntro]
+  );
+
+  // Interactive click-to-seek along the progress bar so players can jump straight to any bar/chorus
+  const handleSeekClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const targetBeat = ratio * totalBeats;
+    let nextIdx = lesson.steps.findIndex((s) => s.beat >= targetBeat - 0.05);
+    if (nextIdx === -1) nextIdx = Math.max(0, lesson.steps.length - 1);
+
+    const snappedBeat = lesson.steps[nextIdx]?.beat ?? targetBeat;
+    beatRef.current = snappedBeat;
+    stepIdxRef.current = nextIdx;
+    lastBackingStepRef.current = nextIdx - 1;
+    lastMetronomeBeatRef.current = Math.floor(snappedBeat) - 1;
+    waitingSinceRef.current = 0;
+    statusesRef.current = lesson.steps.map((_, i) => (i < nextIdx ? 'hit' : 'pending'));
+    setCurrentBeat(snappedBeat);
+    setActiveStepIndex(nextIdx);
+    setStepStatuses([...statusesRef.current]);
+  };
 
   // Live combined pressed keys for visual display
   const activeStep = lesson.steps[activeStepIndex];
@@ -947,6 +1003,8 @@ export const PianoStage: React.FC<PianoStageProps> = ({
             )}
           </div>
 
+          {sustainDown && <span className="pedal-pill">Pedal ON</span>}
+
           <div className="stage-metrics">
             <div>
               <span className="stage-metric-val">{score}</span>
@@ -1023,15 +1081,17 @@ export const PianoStage: React.FC<PianoStageProps> = ({
               type="button"
               className={practiceMode === 'wait' ? 'active' : ''}
               onClick={() => setPracticeMode('wait')}
+              title="Mode Tunggu: partitur menunggu sampai nada benar ditekan"
             >
-              Mode Tunggu
+              Tunggu
             </button>
             <button
               type="button"
               className={practiceMode === 'rhythm' ? 'active' : ''}
               onClick={() => setPracticeMode('rhythm')}
+              title="Mode Irama: berjalan terus mengikuti ketukan tempo"
             >
-              Mode Irama
+              Irama
             </button>
           </div>
         </div>
@@ -1057,7 +1117,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                 onChangeViewPreference('staff');
               }}
             >
-              Not Balok
+              Balok
             </button>
             <button
               type="button"
@@ -1067,7 +1127,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                 onChangeViewPreference('falling');
               }}
             >
-              Falling Notes
+              Falling
             </button>
           </div>
         </div>
@@ -1090,8 +1150,9 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                   })
                   .catch(() => {});
               }}
+              title="Deteksi nada live dari mikrofon"
             >
-              Mic Live
+              Mic
             </button>
             <button
               type="button"
@@ -1125,8 +1186,8 @@ export const PianoStage: React.FC<PianoStageProps> = ({
               onClick={onOpenCalibration}
               title="Kalibrasi mikrofon ruangan"
             >
-              <Sliders size={14} />
-              <span>Kalibrasi</span>
+              <Sliders size={13} />
+              <span>Kalib</span>
             </button>
           )}
         </div>
@@ -1148,14 +1209,33 @@ export const PianoStage: React.FC<PianoStageProps> = ({
             {tempoPercent}%
           </button>
 
+          <button
+            type="button"
+            className={`stage-btn ${autoTempo ? 'active' : ''}`}
+            onClick={() => {
+              setAutoTempo((prev) => {
+                const next = !prev;
+                if (next && tempoPercent >= 100) {
+                  setTempoPercent(70);
+                }
+                return next;
+              });
+            }}
+            title="Auto-Tempo: mulai pelan 70%, otomatis naik +10% setiap loop akurat ≥ 88%"
+          >
+            <Gauge size={13} />
+            <span>Auto</span>
+          </button>
+
           {lesson.hands === 'both' && (
             <div className="segmented" role="group" aria-label="Isolasi tangan">
               <button
                 type="button"
                 className={handFilter === 'both' ? 'active' : ''}
                 onClick={() => setHandFilter('both')}
+                title="Mainkan kedua tangan"
               >
-                2 Tangan
+                2 Tgn
               </button>
               <button
                 type="button"
@@ -1180,7 +1260,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
             onClick={handleToggleLoop}
             title="Loop bagian sulit (A-B)"
           >
-            <Repeat size={14} />
+            <Repeat size={13} />
             <span>
               {loopRange
                 ? `B${Math.floor(loopRange[0] / beatsPerBar) + 1}–${Math.ceil(loopRange[1] / beatsPerBar)}`
@@ -1192,11 +1272,22 @@ export const PianoStage: React.FC<PianoStageProps> = ({
 
           <button
             type="button"
+            id="stage-toggle-hand-guide-btn"
+            className={`stage-btn ${showHandGuide ? 'active-emerald' : ''}`}
+            onClick={() => setShowHandGuide((v) => !v)}
+            title="Tampilkan / sembunyikan panduan posisi jari & tangan"
+          >
+            <HandIcon size={13} />
+            <span>Jari</span>
+          </button>
+
+          <button
+            type="button"
             className={`stage-btn ${showNoteNames ? 'active-blue' : ''}`}
             onClick={() => setShowNoteNames((v) => !v)}
             title="Tampilkan / sembunyikan huruf nada"
           >
-            <Eye size={14} />
+            <Eye size={13} />
             <span>Nada</span>
           </button>
 
@@ -1206,7 +1297,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
             onClick={() => setMetronomeOn((v) => !v)}
             title="Metronom ketukan"
           >
-            <span>Metronom</span>
+            <span>Metro</span>
           </button>
 
           <button
@@ -1219,7 +1310,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                 : 'Suara piano aplikasi aktif'
             }
           >
-            {speakerMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+            {speakerMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
         </div>
       </div>
@@ -1380,13 +1471,6 @@ export const PianoStage: React.FC<PianoStageProps> = ({
 
       {/* Main Interactive Visual Viewport */}
       <div className="stage-viewport">
-        {!showIntro && !summary && (
-          <div className="stage-prompt-overlay">
-            <Sparkles size={14} color="#d99b38" />
-            <span>{targetHintLabel}</span>
-          </div>
-        )}
-
         {feedbackPopup && (
           <div key={feedbackPopup.id} className={`feedback-badge ${feedbackPopup.tone}`}>
             {feedbackPopup.label}
@@ -1415,6 +1499,22 @@ export const PianoStage: React.FC<PianoStageProps> = ({
           </div>
         )}
 
+        {/* Non-overlapping Docked Dual-Hand & Live Coaching Strip */}
+        {!showIntro && !summary && (
+          showHandGuide ? (
+            <HandPositionGuide
+              guidance={handGuidance}
+              variant="stage"
+              promptLabel={targetHintLabel}
+            />
+          ) : (
+            <div className="stage-prompt-strip">
+              <Sparkles size={14} color="#d99b38" />
+              <span>{targetHintLabel}</span>
+            </div>
+          )
+        )}
+
         {(viewMode === 'hybrid' || viewMode === 'falling') && (
           <div className="falling-container">
             <FallingNotesCanvas
@@ -1432,19 +1532,30 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         )}
       </div>
 
-      {/* Progress bar */}
-      <div className="stage-progress-track">
+      {/* Interactive Click-to-Seek Progress Scrubber */}
+      <div
+        className="stage-progress-track clickable"
+        role="slider"
+        aria-label="Lompat ke posisi lagu"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progressPercent}
+        title="Klik garis ini untuk melompat langsung ke bagian / birama tertentu"
+        onClick={handleSeekClick}
+      >
         <div className="stage-progress-fill" style={{ width: `${progressPercent}%` }} />
       </div>
 
-      {/* Sculpted Acoustic Piano Keyboard */}
+      {/* Sculpted Acoustic Piano Keyboard with Live Hand-Zone Brackets */}
       <PianoKeyboard
         minMidi={minMidi}
         maxMidi={maxMidi}
         targetNotes={currentTargetNotes}
         pressedMidis={combinedDetectedMidis}
         wrongMidis={wrongMidis}
+        handGuidance={handGuidance}
         showLabels={showNoteNames}
+        showFingerGuides={showHandGuide}
         onKeyDown={handleVirtualKeyDown}
         onKeyUp={handleVirtualKeyUp}
       />
@@ -1456,7 +1567,9 @@ export const PianoStage: React.FC<PianoStageProps> = ({
             <div className="modal-header">
               <div>
                 <div className="hero-kicker">
-                  Level {lesson.levelNumber} · {lesson.category}
+                  {lesson.isFreePlaySong
+                    ? `Mode Bebas · ${lesson.category}`
+                    : `Level ${lesson.levelNumber} · ${lesson.category}`}
                 </div>
                 <h2 className="modal-title" style={{ marginTop: 4 }}>
                   {lesson.title}
@@ -1465,7 +1578,13 @@ export const PianoStage: React.FC<PianoStageProps> = ({
               <span className="level-completion-pill">{lesson.bpm} BPM</span>
             </div>
 
-            <p style={{ margin: '0 0 12px', color: 'var(--ink-secondary)', lineHeight: 1.55 }}>
+            <HandPositionGuide
+              guidance={handGuidance}
+              variant="briefing"
+              handPositionHint={lesson.handPositionHint}
+            />
+
+            <p style={{ margin: '0 0 10px', color: 'var(--ink-secondary)', lineHeight: 1.55, fontSize: '0.88rem' }}>
               {lesson.introSummary}
             </p>
 
@@ -1671,9 +1790,22 @@ export const PianoStage: React.FC<PianoStageProps> = ({
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' }}>
               <button type="button" className="btn btn-ghost" onClick={onExit}>
-                Kembali ke Kurikulum
+                {lesson.isFreePlaySong ? 'Kembali ke Mode Bebas' : 'Kembali ke Kurikulum'}
               </button>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {summary.accuracy >= 85 && tempoPercent < 100 && (
+                  <button
+                    type="button"
+                    className="btn btn-emerald"
+                    onClick={() => {
+                      setTempoPercent((prev) => Math.min(100, prev + 10));
+                      startPractice(false);
+                    }}
+                  >
+                    <Gauge size={15} />
+                    Naik Tempo {Math.min(100, tempoPercent + 10)}%
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -1684,7 +1816,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                 </button>
                 {hasNextLesson && (
                   <button type="button" className="btn btn-primary" onClick={onNextLesson}>
-                    Pelajaran Berikutnya
+                    {lesson.isFreePlaySong ? 'Lagu Berikutnya' : 'Pelajaran Berikutnya'}
                   </button>
                 )}
               </div>

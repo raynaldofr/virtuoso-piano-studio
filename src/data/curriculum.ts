@@ -1,4 +1,7 @@
 import { CurriculumLevel, Hand, Lesson, LessonStep, NoteSpec } from '../types/music';
+import { FREE_PLAY_SONGS } from './freePlaySongs';
+
+export { FREE_PLAY_SONGS };
 
 /** Compact shorthand builder to guarantee musically accurate beats without manual beat-sum mistakes */
 interface RawEvent {
@@ -1260,6 +1263,8 @@ export const LESSONS: Lesson[] = [
   },
 ];
 
+export const ALL_PLAYABLE_LESSONS: Lesson[] = [...LESSONS, ...FREE_PLAY_SONGS];
+
 export function getLessonsByLevel(levelNumber: number): Lesson[] {
   return LESSONS.filter((l) => l.levelNumber === levelNumber).sort(
     (a, b) => a.orderInLevel - b.orderInLevel
@@ -1267,7 +1272,7 @@ export function getLessonsByLevel(levelNumber: number): Lesson[] {
 }
 
 export function getLessonById(id: string): Lesson | undefined {
-  return LESSONS.find((l) => l.id === id);
+  return ALL_PLAYABLE_LESSONS.find((l) => l.id === id);
 }
 
 export function getTotalBeats(lesson: Lesson): number {
