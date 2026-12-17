@@ -1,8 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import {
+  ActivePinSession,
   InputMode,
   LessonProgressRecord,
+  PinAccountRecord,
+  PinWorkspaceRecord,
   PracticeSessionRecord,
   SessionSummary,
   StageViewMode,
@@ -24,8 +27,20 @@ import {
   subscribeUserProfile,
   updateUserPreferences,
 } from '../firebase/progressService';
+import {
+  PinLoginOutcome,
+  PinRequestOutcome,
+  isSuperAdminEmail,
+  loginWithPinAccount,
+  savePinSessionToFirestore,
+  submitPinAccountRequest,
+  subscribePinWorkspace,
+  updatePinWorkspacePreferences,
+} from '../firebase/pinAuthService';
+import { subscribeAdminPinAccounts } from '../firebase/adminService';
 
 const GUEST_STORAGE_KEY = 'virtuoso_piano_guest_v1';
+const PIN_SESSION_STORAGE_KEY = 'virtuoso_piano_pin_session_v1';
 
 interface StoredGuestState {
   active: boolean;
@@ -104,9 +119,38 @@ function writeStoredGuest(state: StoredGuestState | null): void {
   }
 }
 
+function readStoredPinSession(): ActivePinSession | null {
+  try {
+    const raw = window.localStorage.getItem(PIN_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ActivePinSession;
+    if (!parsed || !parsed.authKey || !parsed.usernameKey) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPinSession(session: ActivePinSession | null): void {
+  try {
+    if (!session) {
+      window.localStorage.removeItem(PIN_SESSION_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(PIN_SESSION_STORAGE_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
 interface AuthContextValue {
   firebaseReady: boolean;
   user: User | null;
+  pinSession: ActivePinSession | null;
+  isPinUser: boolean;
+  isSuperAdmin: boolean;
+  pendingPinCount: number;
+  adminPinAccounts: PinAccountRecord[];
   isGuest: boolean;
   guestName: string;
   authLoading: boolean;
@@ -121,6 +165,8 @@ interface AuthContextValue {
   signInBanner: { message: string; needsStandaloneBrowser?: boolean } | null;
   clearSignInBanner: () => void;
   loginWithGoogle: () => Promise<SignInOutcome>;
+  registerPinAccount: (name: string, pin: string) => Promise<PinRequestOutcome>;
+  loginWithPin: (name: string, pin: string) => Promise<PinLoginOutcome>;
   loginAsGuest: (nickname?: string) => void;
   logout: () => Promise<void>;
   resetGuestData: () => void;
@@ -145,6 +191,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
+  const [pinSession, setPinSession] = useState<ActivePinSession | null>(() =>
+    readStoredPinSession()
+  );
+  const [pinWorkspace, setPinWorkspace] = useState<PinWorkspaceRecord | null>(null);
+  const [adminPinAccounts, setAdminPinAccounts] = useState<PinAccountRecord[]>([]);
   const [guestState, setGuestState] = useState<StoredGuestState | null>(() => readStoredGuest());
   const [authLoading, setAuthLoading] = useState<boolean>(isFirebaseConfigured);
   const [cloudProfile, setCloudProfile] = useState<UserProfile | null>(null);
@@ -153,7 +204,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const [cloudSessions, setCloudSessions] = useState<PracticeSessionRecord[]>([]);
 
-  // Ephemeral preferences for visitors who haven't chosen Google or Guest yet
+  // Ephemeral preferences for visitors who haven't signed in yet
   const [localFreeAccess, setLocalFreeAccess] = useState<boolean>(false);
   const [localViewMode, setLocalViewMode] = useState<StageViewMode>('hybrid');
   const [localInputMode, setLocalInputMode] = useState<InputMode>('mic');
@@ -167,12 +218,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [setupGuideOpen, setSetupGuideOpen] = useState<boolean>(false);
 
   const unsubsRef = useRef<Array<() => void>>([]);
+  const pinUnsubRef = useRef<(() => void) | null>(null);
+  const adminUnsubRef = useRef<(() => void) | null>(null);
 
   const cleanupSubscriptions = useCallback(() => {
     unsubsRef.current.forEach((fn) => fn());
     unsubsRef.current = [];
   }, []);
 
+  // 1. Firebase Google Auth listener
   useEffect(() => {
     if (!auth || !isFirebaseConfigured) {
       setAuthLoading(false);
@@ -190,6 +244,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAuthLoading(false);
         return;
       }
+
+      // Google account takes priority over any stored PIN session
+      writeStoredPinSession(null);
+      setPinSession(null);
+      setPinWorkspace(null);
 
       try {
         const ensured = await ensureUserProfile(fbUser);
@@ -218,6 +277,70 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [cleanupSubscriptions]);
 
+  // 2. Super Admin real-time PIN account requests listener (for live badge count + AdminView)
+  const isSuperAdmin = Boolean(user && user.emailVerified === true && isSuperAdminEmail(user.email));
+
+  useEffect(() => {
+    if (adminUnsubRef.current) {
+      adminUnsubRef.current();
+      adminUnsubRef.current = null;
+    }
+
+    if (!isSuperAdmin || !isFirebaseConfigured) {
+      setAdminPinAccounts([]);
+      return;
+    }
+
+    adminUnsubRef.current = subscribeAdminPinAccounts(
+      (accounts) => setAdminPinAccounts(accounts),
+      () => setAdminPinAccounts([])
+    );
+
+    return () => {
+      if (adminUnsubRef.current) {
+        adminUnsubRef.current();
+        adminUnsubRef.current = null;
+      }
+    };
+  }, [isSuperAdmin]);
+
+  // 3. Approved PIN user real-time cloud workspace listener
+  useEffect(() => {
+    if (pinUnsubRef.current) {
+      pinUnsubRef.current();
+      pinUnsubRef.current = null;
+    }
+
+    if (user || !pinSession || !isFirebaseConfigured) {
+      setPinWorkspace(null);
+      return;
+    }
+
+    pinUnsubRef.current = subscribePinWorkspace(
+      pinSession.authKey,
+      (ws) => {
+        setPinWorkspace(ws);
+      },
+      () => {
+        // Access revoked (declined/disabled or PIN reset by Super Admin)
+        writeStoredPinSession(null);
+        setPinSession(null);
+        setPinWorkspace(null);
+        setSignInBanner({
+          message:
+            'Sesi akun PIN Anda telah berakhir karena akun dinonaktifkan atau PIN direset oleh Super Admin. Silakan login kembali.',
+        });
+      }
+    );
+
+    return () => {
+      if (pinUnsubRef.current) {
+        pinUnsubRef.current();
+        pinUnsubRef.current = null;
+      }
+    };
+  }, [pinSession, user]);
+
   const loginWithGoogle = useCallback(async (): Promise<SignInOutcome> => {
     setSignInBanner(null);
     if (!isFirebaseConfigured) {
@@ -238,8 +361,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res;
   }, []);
 
+  const registerPinAccount = useCallback(
+    async (name: string, pin: string): Promise<PinRequestOutcome> => {
+      setSignInBanner(null);
+      if (!isFirebaseConfigured) {
+        return { ok: false, errorMessage: 'Database cloud belum terkonfigurasi.' };
+      }
+      return submitPinAccountRequest(name, pin);
+    },
+    []
+  );
+
+  const loginWithPin = useCallback(
+    async (name: string, pin: string): Promise<PinLoginOutcome> => {
+      setSignInBanner(null);
+      if (!isFirebaseConfigured) {
+        return { ok: false, errorMessage: 'Database cloud belum terkonfigurasi.' };
+      }
+
+      const outcome = await loginWithPinAccount(name, pin);
+      if (outcome.ok && outcome.session) {
+        if (user) {
+          cleanupSubscriptions();
+          await signOutGoogle();
+        }
+        writeStoredPinSession(outcome.session);
+        setPinSession(outcome.session);
+      }
+      return outcome;
+    },
+    [cleanupSubscriptions, user]
+  );
+
   const loginAsGuest = useCallback((nickname?: string) => {
     setSignInBanner(null);
+    writeStoredPinSession(null);
+    setPinSession(null);
+    setPinWorkspace(null);
+
     const existing = readStoredGuest();
     const nextName = nickname?.trim().slice(0, 40);
     const nextState: StoredGuestState = existing
@@ -262,13 +421,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCloudProgressMap({});
       setCloudSessions([]);
     }
+    if (pinSession) {
+      if (pinUnsubRef.current) {
+        pinUnsubRef.current();
+        pinUnsubRef.current = null;
+      }
+      writeStoredPinSession(null);
+      setPinSession(null);
+      setPinWorkspace(null);
+    }
     if (guestState) {
-      // Mark guest inactive while preserving stored data if they return as guest later, or clear active flag
       const inactive = { ...guestState, active: false };
       writeStoredGuest(inactive);
       setGuestState(null);
     }
-  }, [cleanupSubscriptions, guestState, user]);
+  }, [cleanupSubscriptions, guestState, pinSession, user]);
 
   const resetGuestData = useCallback(() => {
     if (!guestState) return;
@@ -353,9 +520,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * Saves a completed practice session:
-   * - Signed in with Google -> authoritative Firestore write.
-   * - Logged in as Guest (or forceGuestSave) -> persists cleanly in Guest device storage (no Gmail needed).
-   * - Visitor choosing Google Save -> prompts Google Sign-In then writes to Firestore.
+   * - Signed in with Google -> authoritative Firestore write (/pianoUsers + /pianoLessonProgress + /pianoPracticeSessions).
+   * - Signed in with Approved Nama + PIN -> authoritative Firestore write (/pianoPinWorkspaces/{authKey}).
+   * - Logged in as Guest (or forceGuestSave) -> persists cleanly in Guest device storage.
    */
   const recordCompletedSession = useCallback(
     async (
@@ -378,12 +545,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { savedToCloud: true, savedLocally: false };
       }
 
-      if (!user && guestState?.active) {
+      if (isFirebaseConfigured && pinSession) {
+        const updatedWs = await savePinSessionToFirestore(pinSession, summary);
+        setPinWorkspace(updatedWs);
+        return { savedToCloud: true, savedLocally: false };
+      }
+
+      if (!user && !pinSession && guestState?.active) {
         applyGuestSessionSave(guestState, summary);
         return { savedToCloud: false, savedLocally: true };
       }
 
-      // Visitor clicked "Simpan dengan Google" directly
+      // Visitor clicked "Simpan Cloud" directly -> prompt Google Sign-In
       if (isFirebaseConfigured && auth) {
         const outcome = await loginWithGoogle();
         if (!outcome.ok || !auth.currentUser) {
@@ -400,7 +573,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return { savedToCloud: false, savedLocally: false };
     },
-    [applyGuestSessionSave, guestState, loginWithGoogle, user]
+    [applyGuestSessionSave, guestState, loginWithGoogle, pinSession, user]
   );
 
   const setPreference = useCallback(
@@ -417,7 +590,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (user && isFirebaseConfigured) {
         await updateUserPreferences(user, patch);
-      } else if (!user && guestState?.active) {
+      } else if (!user && pinSession && isFirebaseConfigured) {
+        try {
+          await updatePinWorkspacePreferences(pinSession.authKey, patch);
+        } catch (err) {
+          console.warn('Could not sync PIN preference:', err);
+        }
+      } else if (!user && !pinSession && guestState?.active) {
         const updatedGuest: StoredGuestState = {
           ...guestState,
           ...patch,
@@ -427,39 +606,66 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setGuestState(updatedGuest);
       }
     },
-    [guestState, user]
+    [guestState, pinSession, user]
   );
 
-  const isGuest = Boolean(!user && guestState?.active);
+  const isPinUser = Boolean(!user && pinSession);
+  const isGuest = Boolean(!user && !pinSession && guestState?.active);
+  const pendingPinCount = adminPinAccounts.filter((a) => a.status === 'pending').length;
 
   const activeProfile: UserProfile | null = user
     ? cloudProfile
-    : isGuest && guestState
+    : isPinUser && pinSession
       ? {
-          uid: 'guest',
-          displayName: guestState.displayName,
-          email: '',
+          uid: pinSession.accountId,
+          displayName: pinWorkspace?.displayName || pinSession.displayName,
+          email: `@${pinSession.usernameKey}`,
           photoURL: '',
-          xp: guestState.xp,
-          streakDays: guestState.streakDays,
-          lastPracticeDate: guestState.lastPracticeDate,
-          unlockedLevel: guestState.unlockedLevel,
-          freeAccessMode: guestState.freeAccessMode,
-          preferredViewMode: guestState.preferredViewMode,
-          preferredInputMode: guestState.preferredInputMode,
-          micSensitivity: guestState.micSensitivity,
-          createdAt: guestState.createdAt,
-          updatedAt: guestState.updatedAt,
+          xp: pinWorkspace?.xp ?? 0,
+          streakDays: pinWorkspace?.streakDays ?? 0,
+          lastPracticeDate: pinWorkspace?.lastPracticeDate ?? '',
+          unlockedLevel: pinWorkspace?.unlockedLevel ?? 1,
+          freeAccessMode: pinWorkspace?.freeAccessMode ?? localFreeAccess,
+          preferredViewMode: pinWorkspace?.preferredViewMode ?? localViewMode,
+          preferredInputMode: pinWorkspace?.preferredInputMode ?? localInputMode,
+          micSensitivity: pinWorkspace?.micSensitivity ?? localMicSensitivity,
+          createdAt: pinWorkspace?.createdAt ?? '',
+          updatedAt: pinWorkspace?.updatedAt ?? '',
         }
-      : null;
+      : isGuest && guestState
+        ? {
+            uid: 'guest',
+            displayName: guestState.displayName,
+            email: '',
+            photoURL: '',
+            xp: guestState.xp,
+            streakDays: guestState.streakDays,
+            lastPracticeDate: guestState.lastPracticeDate,
+            unlockedLevel: guestState.unlockedLevel,
+            freeAccessMode: guestState.freeAccessMode,
+            preferredViewMode: guestState.preferredViewMode,
+            preferredInputMode: guestState.preferredInputMode,
+            micSensitivity: guestState.micSensitivity,
+            createdAt: guestState.createdAt,
+            updatedAt: guestState.updatedAt,
+          }
+        : null;
 
   const activeProgressMap = user
     ? cloudProgressMap
-    : isGuest && guestState
-      ? guestState.progressMap
-      : {};
+    : isPinUser
+      ? (pinWorkspace?.progressMap ?? {})
+      : isGuest && guestState
+        ? guestState.progressMap
+        : {};
 
-  const activeSessions = user ? cloudSessions : isGuest && guestState ? guestState.sessions : [];
+  const activeSessions = user
+    ? cloudSessions
+    : isPinUser
+      ? (pinWorkspace?.recentSessions ?? [])
+      : isGuest && guestState
+        ? guestState.sessions
+        : [];
 
   const unlockedLevel = Math.max(
     activeProfile?.unlockedLevel ?? 1,
@@ -471,6 +677,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         firebaseReady: isFirebaseConfigured,
         user,
+        pinSession,
+        isPinUser,
+        isSuperAdmin,
+        pendingPinCount,
+        adminPinAccounts,
         isGuest,
         guestName: guestState?.displayName || 'Tamu Pianis',
         authLoading,
@@ -485,6 +696,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInBanner,
         clearSignInBanner: () => setSignInBanner(null),
         loginWithGoogle,
+        registerPinAccount,
+        loginWithPin,
         loginAsGuest,
         logout,
         resetGuestData,

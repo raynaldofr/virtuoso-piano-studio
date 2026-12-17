@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { AppTab, Lesson } from './types/music';
 import { ALL_PLAYABLE_LESSONS } from './data/curriculum';
@@ -10,6 +10,7 @@ import { CurriculumView } from './components/CurriculumView';
 import { SongsLibraryView } from './components/SongsLibraryView';
 import { FreePlayStudio } from './components/FreePlayStudio';
 import { ProfileView } from './components/ProfileView';
+import { AdminView } from './components/AdminView';
 import { PianoStage } from './components/PianoStage';
 import { CalibrationModal } from './components/CalibrationModal';
 import { FirebaseSetupModal } from './components/FirebaseSetupModal';
@@ -20,6 +21,11 @@ const AppShell: React.FC = () => {
   const {
     firebaseReady,
     user,
+    pinSession,
+    isPinUser,
+    isSuperAdmin,
+    pendingPinCount,
+    adminPinAccounts,
     isGuest,
     guestName,
     profile,
@@ -33,6 +39,8 @@ const AppShell: React.FC = () => {
     signInBanner,
     clearSignInBanner,
     loginWithGoogle,
+    registerPinAccount,
+    loginWithPin,
     loginAsGuest,
     logout,
     resetGuestData,
@@ -52,6 +60,13 @@ const AppShell: React.FC = () => {
   const [calibrationOpen, setCalibrationOpen] = useState<boolean>(false);
   const [installOpen, setInstallOpen] = useState<boolean>(false);
 
+  // If Super Admin logs out while viewing Admin tab, return cleanly to Kurikulum
+  useEffect(() => {
+    if (activeTab === 'admin' && !isSuperAdmin) {
+      setActiveTab('journey');
+    }
+  }, [activeTab, isSuperAdmin]);
+
   const nextLesson = useMemo(() => {
     if (!activeLesson) return null;
     const idx = ALL_PLAYABLE_LESSONS.findIndex((l) => l.id === activeLesson.id);
@@ -60,6 +75,7 @@ const AppShell: React.FC = () => {
   }, [activeLesson]);
 
   const handleSelectTab = (tab: AppTab) => {
+    if (tab === 'admin' && !isSuperAdmin) return;
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
@@ -71,6 +87,9 @@ const AppShell: React.FC = () => {
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
           user={user}
+          isPinUser={isPinUser}
+          isSuperAdmin={isSuperAdmin}
+          pendingPinCount={pendingPinCount}
           isGuest={isGuest}
           guestName={guestName}
           profile={profile}
@@ -144,6 +163,10 @@ const AppShell: React.FC = () => {
           {activeTab === 'profile' && (
             <ProfileView
               user={user}
+              pinSession={pinSession}
+              isPinUser={isPinUser}
+              isSuperAdmin={isSuperAdmin}
+              pendingPinCount={pendingPinCount}
               isGuest={isGuest}
               guestName={guestName}
               profile={profile}
@@ -153,11 +176,16 @@ const AppShell: React.FC = () => {
               micSensitivity={micSensitivity}
               onChangeMicSensitivity={(v) => void setPreference({ micSensitivity: v })}
               onLoginGoogle={() => void loginWithGoogle()}
-              onLoginGuest={() => setAuthModalOpen(true)}
+              onOpenAuthModal={() => setAuthModalOpen(true)}
+              onOpenAdmin={() => handleSelectTab('admin')}
               onLogout={() => void logout()}
               onResetGuest={resetGuestData}
               onOpenSetupGuide={openSetupGuide}
             />
+          )}
+
+          {activeTab === 'admin' && isSuperAdmin && user?.email && (
+            <AdminView adminEmail={user.email} pinAccounts={adminPinAccounts} />
           )}
         </main>
       )}
@@ -171,7 +199,7 @@ const AppShell: React.FC = () => {
           micSensitivity={micSensitivity}
           bestPreviousScore={progressMap[activeLesson.id]?.bestScore ?? 0}
           hasNextLesson={Boolean(nextLesson)}
-          isSignedIn={Boolean(user)}
+          isSignedIn={Boolean(user || isPinUser)}
           isGuest={isGuest}
           firebaseReady={firebaseReady}
           onExit={() => setActiveLesson(null)}
@@ -183,7 +211,7 @@ const AppShell: React.FC = () => {
           onChangeViewPreference={(m) => void setPreference({ preferredViewMode: m })}
           onChangeInputPreference={(m) => void setPreference({ preferredInputMode: m })}
           onSignInPrompt={async () => {
-            await loginWithGoogle();
+            setAuthModalOpen(true);
           }}
         />
       )}
@@ -194,6 +222,8 @@ const AppShell: React.FC = () => {
         onLoginGoogle={async () => {
           await loginWithGoogle();
         }}
+        onRegisterPin={registerPinAccount}
+        onLoginPin={loginWithPin}
         onLoginGuest={(name) => loginAsGuest(name)}
         onClose={() => setAuthModalOpen(false)}
       />

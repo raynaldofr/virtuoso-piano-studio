@@ -1,4 +1,4 @@
-const CACHE_NAME = 'virtuoso-piano-v3';
+const CACHE_NAME = 'virtuoso-piano-v4';
 const APP_SHELL = [
   '/',
   '/index.html',

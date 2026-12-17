@@ -1,23 +1,160 @@
 import React, { useState } from 'react';
-import { Cloud, LogIn, UserCheck, X } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Cloud,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LogIn,
+  ShieldCheck,
+  UserCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import {
+  PinLoginOutcome,
+  PinRequestOutcome,
+  SUPER_ADMIN_EMAIL,
+  normalizeUsernameKey,
+} from '../firebase/pinAuthService';
 
 interface AuthModalProps {
   open: boolean;
   onLoginGoogle: () => Promise<void>;
+  onRegisterPin: (name: string, pin: string) => Promise<PinRequestOutcome>;
+  onLoginPin: (name: string, pin: string) => Promise<PinLoginOutcome>;
   onLoginGuest: (nickname: string) => void;
   onClose: () => void;
 }
 
+type ModalTab = 'pin' | 'google' | 'guest';
+type PinMode = 'login' | 'register';
+
 export const AuthModal: React.FC<AuthModalProps> = ({
   open,
   onLoginGoogle,
+  onRegisterPin,
+  onLoginPin,
   onLoginGuest,
   onClose,
 }) => {
+  const [activeTab, setActiveTab] = useState<ModalTab>('pin');
+  const [pinMode, setPinMode] = useState<PinMode>('login');
+
+  // Nama + PIN fields
+  const [accountName, setAccountName] = useState('');
+  const [pinCode, setPinCode] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [busyPin, setBusyPin] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [cooldownUntil, setCooldownUntil] = useState<number>(0);
+
+  const [pinFeedback, setPinFeedback] = useState<{
+    tone: 'success' | 'pending' | 'error';
+    title: string;
+    message: string;
+  } | null>(null);
+
+  // Google & Guest fields
   const [guestName, setGuestName] = useState('Tamu Pianis');
   const [busyGoogle, setBusyGoogle] = useState(false);
 
   if (!open) return null;
+
+  const usernamePreview = normalizeUsernameKey(accountName);
+
+  const handlePinInputChange = (val: string, setter: (v: string) => void) => {
+    const digitsOnly = val.replace(/[^0-9]/g, '').slice(0, 6);
+    setter(digitsOnly);
+  };
+
+  const handlePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinFeedback(null);
+
+    const now = Date.now();
+    if (pinMode === 'login' && cooldownUntil > now) {
+      const waitSec = Math.ceil((cooldownUntil - now) / 1000);
+      setPinFeedback({
+        tone: 'error',
+        title: 'Terlalu Banyak Percobaan',
+        message: `Mohon tunggu ${waitSec} detik sebelum mencoba login PIN lagi.`,
+      });
+      return;
+    }
+
+    if (pinMode === 'register') {
+      if (pinCode !== pinConfirm) {
+        setPinFeedback({
+          tone: 'error',
+          title: 'PIN Tidak Cocok',
+          message: 'Pastikan Konfirmasi PIN sama persis dengan PIN yang Anda buat.',
+        });
+        return;
+      }
+
+      setBusyPin(true);
+      try {
+        const res = await onRegisterPin(accountName, pinCode);
+        if (res.ok) {
+          setPinFeedback({
+            tone: 'success',
+            title: 'Pengajuan Akun Terkirim!',
+            message: `Akun "${res.displayName}" (@${res.usernameKey}) telah masuk ke antrean persetujuan Super Admin (${SUPER_ADMIN_EMAIL}). Setelah disetujui, Anda dapat langsung masuk menggunakan Nama & PIN ini.`,
+          });
+          setPinConfirm('');
+          setPinMode('login');
+        } else {
+          setPinFeedback({
+            tone: 'error',
+            title: 'Gagal Mengajukan Akun',
+            message: res.errorMessage || 'Periksa kembali Nama dan PIN Anda.',
+          });
+        }
+      } finally {
+        setBusyPin(false);
+      }
+      return;
+    }
+
+    // Login mode
+    setBusyPin(true);
+    try {
+      const res = await onLoginPin(accountName, pinCode);
+      if (res.ok) {
+        setFailedAttempts(0);
+        setPinCode('');
+        setPinConfirm('');
+        setPinFeedback(null);
+        onClose();
+      } else if (res.status === 'pending') {
+        setPinFeedback({
+          tone: 'pending',
+          title: 'Menunggu Persetujuan Super Admin',
+          message:
+            res.errorMessage ||
+            `Akun Anda sedang ditinjau oleh Super Admin (${SUPER_ADMIN_EMAIL}).`,
+        });
+      } else {
+        const nextFails = failedAttempts + 1;
+        setFailedAttempts(nextFails);
+        if (nextFails >= 5) {
+          setCooldownUntil(Date.now() + 20_000);
+          setFailedAttempts(0);
+        }
+        setPinFeedback({
+          tone: 'error',
+          title: res.status === 'declined' ? 'Akun Ditolak / Dinonaktifkan' : 'Login PIN Gagal',
+          message: res.errorMessage || 'Nama atau PIN tidak cocok.',
+        });
+      }
+    } finally {
+      setBusyPin(false);
+    }
+  };
 
   const handleGoogle = async () => {
     setBusyGoogle(true);
@@ -42,7 +179,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="modal-card" style={{ maxWidth: 460 }}>
+      <div className="modal-card" style={{ maxWidth: 490 }}>
         <div className="modal-header">
           <div>
             <div className="hero-kicker">Pilih Cara Masuk</div>
@@ -60,103 +197,280 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        {/* Option 1: Google Sign-In */}
-        <div
-          style={{
-            padding: 16,
-            borderRadius: 14,
-            background: 'var(--bg-canvas)',
-            border: '1px solid var(--border-subtle)',
-            marginBottom: 14,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <Cloud size={16} color="var(--accent-brass)" />
-            <strong style={{ fontSize: '0.94rem' }}>Masuk dengan Google (Gmail)</strong>
-          </div>
-          <p
-            style={{
-              margin: '0 0 12px',
-              fontSize: '0.83rem',
-              color: 'var(--ink-secondary)',
-              lineHeight: 1.5,
-            }}
-          >
-            Progres level, skor lagu, XP, dan riwayat latihan tersimpan di cloud dan otomatis
-            sinkron di HP, tablet, dan laptop.
-          </p>
+        {/* 3-Tab Auth Mode Switcher */}
+        <div className="auth-tab-strip" role="tablist" aria-label="Metode masuk">
           <button
             type="button"
-            id="auth-modal-google-btn"
-            className="btn btn-primary"
-            style={{ width: '100%' }}
-            disabled={busyGoogle}
-            onClick={handleGoogle}
+            role="tab"
+            id="auth-tab-pin"
+            aria-selected={activeTab === 'pin'}
+            className={`auth-tab-btn ${activeTab === 'pin' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('pin');
+              setPinFeedback(null);
+            }}
           >
-            <LogIn size={16} />
-            <span>{busyGoogle ? 'Membuka Google Sign-In...' : 'Masuk dengan Google (Gmail)'}</span>
+            <KeyRound size={14} />
+            <span>Nama + PIN</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="auth-tab-google"
+            aria-selected={activeTab === 'google'}
+            className={`auth-tab-btn ${activeTab === 'google' ? 'active' : ''}`}
+            onClick={() => setActiveTab('google')}
+          >
+            <Cloud size={14} />
+            <span>Google (Gmail)</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="auth-tab-guest"
+            aria-selected={activeTab === 'guest'}
+            className={`auth-tab-btn ${activeTab === 'guest' ? 'active' : ''}`}
+            onClick={() => setActiveTab('guest')}
+          >
+            <UserCheck size={14} />
+            <span>Tamu Lokal</span>
           </button>
         </div>
 
-        {/* Option 2: Guest Login (No Gmail needed) */}
-        <form
-          onSubmit={handleGuestSubmit}
-          style={{
-            padding: 16,
-            borderRadius: 14,
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-strong)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <UserCheck size={16} color="var(--hand-right)" />
-            <strong style={{ fontSize: '0.94rem' }}>Masuk sebagai Tamu (Guest)</strong>
+        {/* TAB 1: Nama + PIN (Tanpa Gmail — Cloud Tersimpan, Approval Super Admin) */}
+        {activeTab === 'pin' && (
+          <form onSubmit={handlePinSubmit} className="auth-panel-box">
+            <div className="auth-submode-row">
+              <button
+                type="button"
+                id="pin-submode-login"
+                className={`auth-submode-btn ${pinMode === 'login' ? 'active' : ''}`}
+                onClick={() => {
+                  setPinMode('login');
+                  setPinFeedback(null);
+                }}
+              >
+                <LogIn size={14} />
+                <span>Masuk Akun PIN</span>
+              </button>
+              <button
+                type="button"
+                id="pin-submode-register"
+                className={`auth-submode-btn ${pinMode === 'register' ? 'active' : ''}`}
+                onClick={() => {
+                  setPinMode('register');
+                  setPinFeedback(null);
+                }}
+              >
+                <UserPlus size={14} />
+                <span>Daftar Akun Baru</span>
+              </button>
+            </div>
+
+            <p className="auth-panel-desc">
+              {pinMode === 'login'
+                ? 'Masuk tanpa Gmail menggunakan Nama dan PIN yang sudah disetujui Super Admin. Semua progres level, bintang, dan skor otomatis tersimpan di cloud.'
+                : `Buat akun pribadi cukup dengan Nama dan PIN 4–6 angka. Pengajuan akan disetujui terlebih dahulu oleh Super Admin (${SUPER_ADMIN_EMAIL}).`}
+            </p>
+
+            {pinFeedback && (
+              <div
+                role="alert"
+                className={`auth-feedback-box ${pinFeedback.tone}`}
+                style={{ marginBottom: 12 }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                  {pinFeedback.tone === 'success' ? (
+                    <CheckCircle2 size={16} />
+                  ) : pinFeedback.tone === 'pending' ? (
+                    <Clock size={16} />
+                  ) : (
+                    <AlertCircle size={16} />
+                  )}
+                  <span>{pinFeedback.title}</span>
+                </div>
+                <p style={{ margin: '4px 0 0', fontSize: '0.8rem', lineHeight: 1.45 }}>
+                  {pinFeedback.message}
+                </p>
+              </div>
+            )}
+
+            <div className="auth-field">
+              <label htmlFor="pin-account-name" className="auth-label">
+                Nama Akun
+              </label>
+              <input
+                id="pin-account-name"
+                type="text"
+                required
+                minLength={3}
+                maxLength={60}
+                autoComplete="username"
+                className="search-input"
+                style={{ width: '100%', minWidth: 0 }}
+                placeholder="Contoh: Budi Santoso"
+                value={accountName}
+                onChange={(e) => setAccountName(e.target.value)}
+              />
+              {usernamePreview.length >= 3 && (
+                <div className="auth-field-hint mono">ID Akun: @{usernamePreview}</div>
+              )}
+            </div>
+
+            <div className="auth-field">
+              <label htmlFor="pin-code-input" className="auth-label">
+                {pinMode === 'register'
+                  ? 'Buat PIN (4–6 Digit Angka · Disarankan 6 Digit)'
+                  : 'PIN (4–6 Digit Angka)'}
+              </label>
+              <div className="pin-input-wrap">
+                <input
+                  id="pin-code-input"
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  pattern="[0-9]{4,6}"
+                  required
+                  minLength={4}
+                  maxLength={6}
+                  autoComplete={pinMode === 'login' ? 'current-password' : 'new-password'}
+                  className="search-input mono"
+                  style={{ width: '100%', minWidth: 0, letterSpacing: '0.24em', paddingRight: 42 }}
+                  placeholder="••••••"
+                  value={pinCode}
+                  onChange={(e) => handlePinInputChange(e.target.value, setPinCode)}
+                />
+                <button
+                  type="button"
+                  className="pin-eye-btn"
+                  onClick={() => setShowPin((v) => !v)}
+                  aria-label={showPin ? 'Sembunyikan PIN' : 'Lihat PIN'}
+                >
+                  {showPin ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+
+            {pinMode === 'register' && (
+              <div className="auth-field">
+                <label htmlFor="pin-confirm-input" className="auth-label">
+                  Konfirmasi PIN
+                </label>
+                <input
+                  id="pin-confirm-input"
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  pattern="[0-9]{4,6}"
+                  required
+                  minLength={4}
+                  maxLength={6}
+                  autoComplete="new-password"
+                  className="search-input mono"
+                  style={{
+                    width: '100%',
+                    minWidth: 0,
+                    letterSpacing: pinConfirm ? '0.24em' : 'normal',
+                  }}
+                  placeholder="Ulangi 4–6 angka PIN"
+                  value={pinConfirm}
+                  onChange={(e) => handlePinInputChange(e.target.value, setPinConfirm)}
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              id="auth-modal-pin-submit-btn"
+              className={`btn ${pinMode === 'register' ? 'btn-accent' : 'btn-primary'}`}
+              style={{ width: '100%', marginTop: 6 }}
+              disabled={busyPin}
+            >
+              {pinMode === 'register' ? <UserPlus size={16} /> : <KeyRound size={16} />}
+              <span>
+                {busyPin
+                  ? pinMode === 'register'
+                    ? 'Mengirim Pengajuan...'
+                    : 'Memverifikasi Nama & PIN...'
+                  : pinMode === 'register'
+                    ? 'Ajukan Pembuatan Akun (Perlu Approval Admin)'
+                    : 'Masuk dengan Nama & PIN'}
+              </span>
+            </button>
+          </form>
+        )}
+
+        {/* TAB 2: Google Sign-In (Gmail & Super Admin) */}
+        {activeTab === 'google' && (
+          <div className="auth-panel-box">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Cloud size={17} color="var(--accent-brass)" />
+              <strong style={{ fontSize: '0.96rem' }}>Masuk dengan Google (Gmail)</strong>
+            </div>
+            <p className="auth-panel-desc">
+              Progres level, skor lagu, XP, dan riwayat latihan tersimpan di cloud dan otomatis
+              sinkron di HP, iPad, tablet, dan laptop tanpa perlu persetujuan manual.
+            </p>
+            <div className="auth-admin-note">
+              <ShieldCheck size={15} color="var(--accent-brass)" />
+              <span>
+                Super Admin (<strong>{SUPER_ADMIN_EMAIL}</strong>) login lewat tombol Google ini
+                untuk membuka <strong>Menu Admin</strong> (Approve/Decline akun & pantau progres
+                user).
+              </span>
+            </div>
+            <button
+              type="button"
+              id="auth-modal-google-btn"
+              className="btn btn-primary"
+              style={{ width: '100%', marginTop: 12 }}
+              disabled={busyGoogle}
+              onClick={handleGoogle}
+            >
+              <LogIn size={16} />
+              <span>{busyGoogle ? 'Membuka Google Sign-In...' : 'Masuk dengan Google (Gmail)'}</span>
+            </button>
           </div>
-          <p
-            style={{
-              margin: '0 0 12px',
-              fontSize: '0.83rem',
-              color: 'var(--ink-secondary)',
-              lineHeight: 1.5,
-            }}
-          >
-            Langsung latihan tanpa login Gmail. Progres, bintang, dan level terbuka tetap disimpan
-            di perangkat ini.
-          </p>
+        )}
 
-          <label
-            htmlFor="guest-nickname-input"
-            style={{
-              display: 'block',
-              fontSize: '0.78rem',
-              fontWeight: 600,
-              color: 'var(--ink-secondary)',
-              marginBottom: 5,
-            }}
-          >
-            Nama Panggilan (Opsional)
-          </label>
-          <input
-            id="guest-nickname-input"
-            type="text"
-            maxLength={40}
-            className="search-input"
-            style={{ width: '100%', minWidth: 0, marginBottom: 10 }}
-            placeholder="Contoh: Tamu Pianis"
-            value={guestName}
-            onChange={(e) => setGuestName(e.target.value)}
-          />
+        {/* TAB 3: Quick Local Guest */}
+        {activeTab === 'guest' && (
+          <form onSubmit={handleGuestSubmit} className="auth-panel-box">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <UserCheck size={17} color="var(--hand-right)" />
+              <strong style={{ fontSize: '0.96rem' }}>Mode Tamu Cepat (Lokal Perangkat)</strong>
+            </div>
+            <p className="auth-panel-desc">
+              Cocok untuk langsung mencoba sebentar tanpa mendaftar. Catatan: progres Tamu hanya
+              tersimpan di browser perangkat ini saja. Untuk simpan cloud antar perangkat tanpa
+              Gmail, gunakan tab <strong>Nama + PIN</strong>.
+            </p>
 
-          <button
-            type="submit"
-            id="auth-modal-guest-btn"
-            className="btn btn-emerald"
-            style={{ width: '100%' }}
-          >
-            <UserCheck size={16} />
-            <span>Lanjut sebagai Tamu (Tanpa Gmail)</span>
-          </button>
-        </form>
+            <div className="auth-field">
+              <label htmlFor="guest-nickname-input" className="auth-label">
+                Nama Panggilan (Opsional)
+              </label>
+              <input
+                id="guest-nickname-input"
+                type="text"
+                maxLength={40}
+                className="search-input"
+                style={{ width: '100%', minWidth: 0 }}
+                placeholder="Contoh: Tamu Pianis"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="submit"
+              id="auth-modal-guest-btn"
+              className="btn btn-emerald"
+              style={{ width: '100%', marginTop: 4 }}
+            >
+              <UserCheck size={16} />
+              <span>Lanjut sebagai Tamu Lokal</span>
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );
