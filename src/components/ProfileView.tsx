@@ -3,15 +3,18 @@ import {
   Award,
   Clock,
   Flame,
+  KeyRound,
   LogIn,
   LogOut,
   RotateCcw,
+  ShieldCheck,
   Sliders,
   Star,
   UserCheck,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
+  ActivePinSession,
   LessonProgressRecord,
   PracticeSessionRecord,
   UserProfile,
@@ -21,6 +24,10 @@ import { formatDuration, getRankFromXp } from '../audio/noteUtils';
 
 interface ProfileViewProps {
   user: User | null;
+  pinSession: ActivePinSession | null;
+  isPinUser: boolean;
+  isSuperAdmin: boolean;
+  pendingPinCount: number;
   isGuest: boolean;
   guestName: string;
   profile: UserProfile | null;
@@ -30,14 +37,30 @@ interface ProfileViewProps {
   micSensitivity: number;
   onChangeMicSensitivity: (val: number) => void;
   onLoginGoogle: () => void;
-  onLoginGuest: () => void;
+  onOpenAuthModal: () => void;
+  onOpenAdmin: () => void;
   onLogout: () => void;
   onResetGuest: () => void;
   onOpenSetupGuide: () => void;
 }
 
+function formatJoinDate(iso?: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
+  pinSession,
+  isPinUser,
+  isSuperAdmin,
+  pendingPinCount,
   isGuest,
   guestName,
   profile,
@@ -47,7 +70,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   micSensitivity,
   onChangeMicSensitivity,
   onLoginGoogle,
-  onLoginGuest,
+  onOpenAuthModal,
+  onOpenAdmin,
   onLogout,
   onResetGuest,
   onOpenSetupGuide,
@@ -66,9 +90,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <p className="section-sub">
             {user
               ? 'Semua progres level, bintang lagu, dan riwayat sesi Anda tersinkron di akun Google.'
-              : isGuest
-                ? 'Anda sedang berada di Mode Tamu — progres tersimpan otomatis di perangkat ini tanpa perlu Gmail.'
-                : 'Masuk dengan Gmail untuk sinkronisasi cloud antar perangkat, atau pilih Mode Tamu untuk langsung menyimpan progres di perangkat ini.'}
+              : isPinUser
+                ? 'Akun Nama + PIN Anda aktif dan terverifikasi — semua progres tersimpan permanen di cloud.'
+                : isGuest
+                  ? 'Anda sedang berada di Mode Tamu lokal — progres hanya tersimpan di perangkat ini.'
+                  : 'Masuk dengan Akun Nama + PIN (tanpa Gmail) atau Google (Gmail) agar progres tersimpan permanen di cloud.'}
           </p>
         </div>
       </div>
@@ -95,12 +121,99 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
                   )}
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: '1.08rem' }}>
-                      {profile?.displayName || user.displayName}
+                    <div style={{ fontWeight: 700, fontSize: '1.08rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span>{profile?.displayName || user.displayName}</span>
+                      {isSuperAdmin && <span className="pill-role-tag admin">Super Admin</span>}
                     </div>
                     <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
                       {user.email}
                     </div>
+                    {profile?.createdAt && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                        Bergabung: {formatJoinDate(profile.createdAt)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gap: 8,
+                    marginBottom: 16,
+                  }}
+                >
+                  <div className="summary-stat-box">
+                    <div className="summary-stat-val">{xp}</div>
+                    <div className="summary-stat-lbl">Total XP</div>
+                  </div>
+                  <div className="summary-stat-box">
+                    <div className="summary-stat-val">{profile?.streakDays ?? 0}</div>
+                    <div className="summary-stat-lbl">Hari Streak</div>
+                  </div>
+                  <div className="summary-stat-box">
+                    <div className="summary-stat-val">{totalStars}</div>
+                    <div className="summary-stat-lbl">Bintang ★</div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      id="profile-open-admin-btn"
+                      className="btn btn-accent"
+                      style={{ width: '100%' }}
+                      onClick={onOpenAdmin}
+                    >
+                      <ShieldCheck size={16} />
+                      <span>
+                        Buka Panel Super Admin
+                        {pendingPinCount > 0 ? ` (${pendingPinCount} Pengajuan Baru)` : ''}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    id="profile-logout-btn"
+                    className="btn btn-secondary"
+                    style={{ width: '100%' }}
+                    onClick={onLogout}
+                  >
+                    <LogOut size={15} />
+                    <span>Keluar dari Akun Google</span>
+                  </button>
+                </div>
+              </div>
+            ) : isPinUser && pinSession ? (
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
+                  <div
+                    className="user-avatar"
+                    style={{
+                      width: 54,
+                      height: 54,
+                      fontSize: '1.2rem',
+                      background: 'var(--accent-brass-soft)',
+                      color: 'var(--accent-brass)',
+                    }}
+                  >
+                    <KeyRound size={24} />
+                  </div>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '1.08rem' }}>
+                      {profile?.displayName || pinSession.displayName}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--accent-brass)', fontWeight: 600 }}>
+                      Akun Nama + PIN (@{pinSession.usernameKey}) · Cloud Aktif
+                    </div>
+                    {profile?.createdAt && (
+                      <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                        Bergabung: {formatJoinDate(profile.createdAt)}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -128,13 +241,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                 <button
                   type="button"
-                  id="profile-logout-btn"
+                  id="profile-pin-logout-btn"
                   className="btn btn-secondary"
                   style={{ width: '100%' }}
                   onClick={onLogout}
                 >
                   <LogOut size={15} />
-                  <span>Keluar dari Akun Google</span>
+                  <span>Keluar dari Akun PIN</span>
                 </button>
               </div>
             ) : isGuest ? (
@@ -155,7 +268,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '1.08rem' }}>{guestName}</div>
                     <div style={{ fontSize: '0.82rem', color: 'var(--hand-right)', fontWeight: 600 }}>
-                      Mode Tamu (Guest) · Tersimpan di Perangkat Ini
+                      Mode Tamu (Lokal) · Hanya di Perangkat Ini
                     </div>
                   </div>
                 </div>
@@ -185,22 +298,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <button
                     type="button"
-                    id="profile-upgrade-google-btn"
                     className="btn btn-primary"
+                    onClick={onOpenAuthModal}
+                  >
+                    <KeyRound size={15} />
+                    <span>Buat / Masuk Akun Nama + PIN (Cloud)</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="profile-upgrade-google-btn"
+                    className="btn btn-secondary"
                     onClick={onLoginGoogle}
                   >
                     <LogIn size={15} />
-                    <span>Pindah ke Login Google (Sinkron Cloud)</span>
+                    <span>Masuk dengan Google (Gmail)</span>
                   </button>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className="btn btn-ghost btn-sm"
                       style={{ flex: 1 }}
                       onClick={onResetGuest}
                     >
                       <RotateCcw size={14} />
-                      <span>Reset Progres Tamu</span>
+                      <span>Reset Tamu</span>
                     </button>
                     <button
                       type="button"
@@ -228,27 +349,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     lineHeight: 1.55,
                   }}
                 >
-                  Pilih <strong>Login Google (Gmail)</strong> untuk sinkron antar HP, tablet, &
-                  web, atau langsung <strong>Masuk sebagai Tamu</strong> tanpa perlu akun Gmail.
+                  Pilih <strong>Akun Nama + PIN</strong> (tanpa Gmail, perlu approval Admin) atau{' '}
+                  <strong>Google (Gmail)</strong> agar progres latihan tersimpan permanen di cloud
+                  dan bisa dibuka dari HP, iPad, maupun laptop.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
                   <button
                     type="button"
-                    id="profile-google-signin-btn"
+                    id="profile-pin-signin-btn"
                     className="btn btn-primary"
+                    onClick={onOpenAuthModal}
+                  >
+                    <KeyRound size={16} />
+                    <span>Masuk / Daftar Nama + PIN (Tanpa Gmail)</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="profile-google-signin-btn"
+                    className="btn btn-secondary"
                     onClick={onLoginGoogle}
                   >
                     <LogIn size={16} />
                     <span>Masuk dengan Google (Gmail)</span>
-                  </button>
-                  <button
-                    type="button"
-                    id="profile-guest-signin-btn"
-                    className="btn btn-emerald"
-                    onClick={onLoginGuest}
-                  >
-                    <UserCheck size={16} />
-                    <span>Masuk sebagai Tamu (Tanpa Gmail)</span>
                   </button>
                   {!firebaseReady && (
                     <button
@@ -256,7 +378,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       className="btn btn-ghost btn-sm"
                       onClick={onOpenSetupGuide}
                     >
-                      Lihat panduan aktivasi Login Google & Database
+                      Lihat panduan aktivasi Database Cloud
                     </button>
                   )}
                 </div>
@@ -368,7 +490,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     >
                       <div
                         style={{
-                          height: 100 + '%',
+                          height: '100%',
                           width: `${pct}%`,
                           background: pct === 100 ? 'var(--hand-right)' : 'var(--accent-brass)',
                           borderRadius: 999,

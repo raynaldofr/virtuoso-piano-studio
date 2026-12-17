@@ -1732,7 +1732,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                   }}
                 >
                   <CheckCircle2 size={16} />
-                  Progres & skor tersimpan otomatis di akun Google Anda.
+                  Progres & skor tersimpan otomatis di akun cloud Anda.
                 </span>
               ) : savedLocally ? (
                 <span

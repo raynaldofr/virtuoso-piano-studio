@@ -4,13 +4,11 @@ import {
   addDoc,
   collection,
   doc,
-  getDoc,
   getDocs,
   limit,
   onSnapshot,
   query,
   runTransaction,
-  setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -251,29 +249,32 @@ export async function saveSessionToFirestore(
 
   let updatedProgress: LessonProgressRecord;
   try {
-    const existingSnap = await getDoc(progressRef);
-    const prev = existingSnap.exists()
-      ? (existingSnap.data() as LessonProgressRecord)
-      : undefined;
+    updatedProgress = await runTransaction(firestore, async (tx) => {
+      const existingSnap = await tx.get(progressRef);
+      const prev = existingSnap.exists()
+        ? (existingSnap.data() as LessonProgressRecord)
+        : undefined;
 
-    updatedProgress = {
-      ownerId: user.uid,
-      lessonId: summary.lesson.id,
-      levelNumber,
-      bestAccuracy: clampInt(Math.max(prev?.bestAccuracy ?? 0, accuracy), 0, 100),
-      bestScore: clampInt(Math.max(prev?.bestScore ?? 0, score), 0, 1000000),
-      stars: clampInt(Math.max(prev?.stars ?? 0, stars), 0, 3),
-      completed: Boolean(prev?.completed || passed),
-      attempts: clampInt((prev?.attempts ?? 0) + 1, 1, 100000),
-      bestTempoPercent: clampInt(
-        Math.max(prev?.bestTempoPercent ?? 0, passed ? tempoPercent : 0),
-        0,
-        150
-      ),
-      updatedAt: nowIso,
-    };
+      const nextRec: LessonProgressRecord = {
+        ownerId: user.uid,
+        lessonId: summary.lesson.id,
+        levelNumber,
+        bestAccuracy: clampInt(Math.max(prev?.bestAccuracy ?? 0, accuracy), 0, 100),
+        bestScore: clampInt(Math.max(prev?.bestScore ?? 0, score), 0, 1000000),
+        stars: clampInt(Math.max(prev?.stars ?? 0, stars), 0, 3),
+        completed: Boolean(prev?.completed || passed),
+        attempts: clampInt((prev?.attempts ?? 0) + 1, 1, 100000),
+        bestTempoPercent: clampInt(
+          Math.max(prev?.bestTempoPercent ?? 0, passed ? tempoPercent : 0),
+          0,
+          150
+        ),
+        updatedAt: nowIso,
+      };
 
-    await setDoc(progressRef, updatedProgress);
+      tx.set(progressRef, nextRec);
+      return nextRec;
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, progressPath);
   }

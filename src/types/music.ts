@@ -3,7 +3,8 @@ export type HandsMode = 'right' | 'left' | 'both';
 export type StageViewMode = 'hybrid' | 'staff' | 'falling';
 export type InputMode = 'mic' | 'midi' | 'touch';
 export type PracticeMode = 'wait' | 'rhythm';
-export type AppTab = 'journey' | 'songs' | 'studio' | 'profile';
+export type AppTab = 'journey' | 'songs' | 'studio' | 'profile' | 'admin';
+export type PinAccountStatus = 'pending' | 'approved' | 'declined';
 
 export interface NoteSpec {
   /** Standard MIDI note number (Middle C = C4 = 60) */
@@ -161,4 +162,82 @@ export interface SessionSummary {
   durationSec: number;
   xpEarned: number;
   isNewBest: boolean;
+}
+
+/** Super Admin-only registry entry in /pianoPinAccounts/{usernameKey} */
+export interface PinAccountRecord {
+  accountId: string;
+  usernameKey: string;
+  displayName: string;
+  authKey: string;
+  status: PinAccountStatus;
+  adminNote: string;
+  createdAt: string;
+  updatedAt: string;
+  reviewedAt: string;
+  reviewedBy: string;
+}
+
+/** Capability-keyed status lookup doc in /pianoPinAuth/{authKey} */
+export interface PinAuthRecord {
+  accountId: string;
+  usernameKey: string;
+  displayName: string;
+  status: PinAccountStatus;
+  adminNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Capability-keyed cloud workspace doc in /pianoPinWorkspaces/{authKey} */
+export interface PinWorkspaceRecord {
+  uid: string;
+  usernameKey: string;
+  displayName: string;
+  xp: number;
+  streakDays: number;
+  lastPracticeDate: string;
+  unlockedLevel: number;
+  freeAccessMode: boolean;
+  preferredViewMode: StageViewMode;
+  preferredInputMode: InputMode;
+  micSensitivity: number;
+  progressMap: Record<string, LessonProgressRecord>;
+  recentSessions: PracticeSessionRecord[];
+  completedLessonsCount: number;
+  totalStars: number;
+  createdAt: string;
+  approvedAt: string;
+  updatedAt: string;
+}
+
+/** Active PIN login session persisted locally on device */
+export interface ActivePinSession {
+  authKey: string;
+  accountId: string;
+  usernameKey: string;
+  displayName: string;
+}
+
+/** Unified user row for Super Admin User & Progress Dashboard */
+export interface AdminUserOverview {
+  id: string;
+  accountType: 'gmail' | 'pin';
+  displayName: string;
+  identifier: string; // email for gmail, @usernameKey for pin
+  usernameKey?: string;
+  authKey?: string;
+  photoURL?: string;
+  status: 'active' | PinAccountStatus;
+  joinedAt: string;
+  approvedAt?: string;
+  lastPracticeDate: string;
+  unlockedLevel: number;
+  xp: number;
+  streakDays: number;
+  completedLessonsCount: number;
+  totalStars: number;
+  totalSessionsCount: number;
+  progressMap: Record<string, LessonProgressRecord>;
+  recentSessions: PracticeSessionRecord[];
 }

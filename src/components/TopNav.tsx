@@ -2,9 +2,11 @@ import React from 'react';
 import {
   BookOpen,
   Download,
+  KeyRound,
   LogIn,
   Music,
   Radio,
+  ShieldCheck,
   Sliders,
   User as UserIcon,
   UserCheck,
@@ -16,6 +18,9 @@ interface TopNavProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   user: User | null;
+  isPinUser: boolean;
+  isSuperAdmin: boolean;
+  pendingPinCount: number;
   isGuest: boolean;
   guestName: string;
   profile: UserProfile | null;
@@ -29,6 +34,9 @@ export const TopNav: React.FC<TopNavProps> = ({
   activeTab,
   onSelectTab,
   user,
+  isPinUser,
+  isSuperAdmin,
+  pendingPinCount,
   isGuest,
   guestName,
   profile,
@@ -101,6 +109,23 @@ export const TopNav: React.FC<TopNavProps> = ({
             <UserIcon size={15} />
             <span>Progres</span>
           </button>
+
+          {isSuperAdmin && (
+            <button
+              type="button"
+              id="nav-tab-admin"
+              className={`nav-tab admin-tab ${activeTab === 'admin' ? 'active' : ''}`}
+              onClick={() => onSelectTab('admin')}
+            >
+              <ShieldCheck size={15} />
+              <span>Admin</span>
+              {pendingPinCount > 0 && (
+                <span className="admin-nav-badge" aria-label={`${pendingPinCount} pengajuan baru`}>
+                  {pendingPinCount}
+                </span>
+              )}
+            </button>
+          )}
         </nav>
 
         <div className="nav-actions">
@@ -141,6 +166,26 @@ export const TopNav: React.FC<TopNavProps> = ({
                 <span className="user-avatar">{initials || 'P'}</span>
               )}
               <span>{displayName.split(' ')[0]}</span>
+              {isSuperAdmin && (
+                <span className="pill-role-tag admin">Admin</span>
+              )}
+            </button>
+          ) : isPinUser ? (
+            <button
+              type="button"
+              id="nav-pin-profile-btn"
+              className="user-pill"
+              onClick={() => onSelectTab('profile')}
+              title="Akun Nama + PIN aktif · Progres tersimpan di cloud"
+            >
+              <span
+                className="user-avatar"
+                style={{ background: 'var(--accent-brass-soft)', color: 'var(--accent-brass)' }}
+              >
+                <KeyRound size={14} />
+              </span>
+              <span>{displayName.split(' ')[0]}</span>
+              <span className="pill-role-tag pin">PIN</span>
             </button>
           ) : isGuest ? (
             <button
@@ -148,7 +193,7 @@ export const TopNav: React.FC<TopNavProps> = ({
               id="nav-guest-profile-btn"
               className="user-pill"
               onClick={() => onSelectTab('profile')}
-              title="Mode Tamu aktif (klik untuk lihat profil atau pindah ke Gmail)"
+              title="Mode Tamu aktif (klik untuk lihat profil atau pindah ke Akun PIN/Gmail)"
             >
               <span
                 className="user-avatar"
@@ -157,15 +202,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                 <UserCheck size={14} />
               </span>
               <span>{guestName.split(' ')[0]}</span>
-              <span
-                style={{
-                  fontSize: '0.68rem',
-                  color: 'var(--ink-muted)',
-                  fontWeight: 600,
-                }}
-              >
-                Tamu
-              </span>
+              <span className="pill-role-tag">Tamu</span>
             </button>
           ) : (
             <button
@@ -175,7 +212,7 @@ export const TopNav: React.FC<TopNavProps> = ({
               onClick={onOpenAuthModal}
             >
               <LogIn size={14} />
-              <span>Masuk / Tamu</span>
+              <span>Masuk / Daftar</span>
             </button>
           )}
         </div>
