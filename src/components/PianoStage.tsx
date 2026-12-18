@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   CheckCircle2,
+  Crown,
   Eye,
   Gauge,
   Hand as HandIcon,
@@ -21,9 +22,11 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
+  AudienceMode,
   HandsMode,
   InputMode,
   Lesson,
+  LessonProgressRecord,
   PitchFrame,
   PracticeMode,
   SessionSummary,
@@ -38,9 +41,14 @@ import { ScrollingGrandStaff, StepStatus } from './ScrollingGrandStaff';
 import { FallingNotesCanvas } from './FallingNotesCanvas';
 import { PianoKeyboard } from './PianoKeyboard';
 import { HandPositionGuide, computeDualHandGuidance } from './HandPositionGuide';
+import { CelebrationConfetti, MiloCatMascot } from './KidsMascot';
 
 interface PianoStageProps {
   lesson: Lesson;
+  audienceMode: AudienceMode;
+  previousProgress?: LessonProgressRecord;
+  initialTempoPercent?: number;
+  initialPracticeMode?: PracticeMode;
   initialViewMode: StageViewMode;
   initialInputMode: InputMode;
   micSensitivity: number;
@@ -65,6 +73,10 @@ const TEMPO_PRESETS = [60, 75, 90, 100, 115];
 
 export const PianoStage: React.FC<PianoStageProps> = ({
   lesson,
+  audienceMode,
+  previousProgress,
+  initialTempoPercent,
+  initialPracticeMode,
   initialViewMode,
   initialInputMode,
   micSensitivity,
@@ -81,17 +93,22 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   onChangeInputPreference,
   onSignInPrompt,
 }) => {
+  const isKids = audienceMode === 'kids';
+  const displayLessonTitle = isKids && lesson.kidsTitle ? lesson.kidsTitle : lesson.title;
+
   // Visual & Practice Settings
   const [viewMode, setViewMode] = useState<StageViewMode>(initialViewMode);
   const [inputMode, setInputMode] = useState<InputMode>(initialInputMode);
-  const [practiceMode, setPracticeMode] = useState<PracticeMode>('wait');
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>(initialPracticeMode ?? 'wait');
   const [handFilter, setHandFilter] = useState<HandsMode>(
     lesson.hands === 'both' ? 'both' : lesson.hands
   );
-  const [tempoPercent, setTempoPercent] = useState<number>(100);
+  const [tempoPercent, setTempoPercent] = useState<number>(initialTempoPercent ?? 100);
   const [autoTempo, setAutoTempo] = useState<boolean>(false);
   const [metronomeOn, setMetronomeOn] = useState<boolean>(true);
-  const [showNoteNames, setShowNoteNames] = useState<boolean>(lesson.levelNumber <= 3 || Boolean(lesson.isFreePlaySong));
+  const [showNoteNames, setShowNoteNames] = useState<boolean>(
+    isKids || lesson.levelNumber <= 3 || Boolean(lesson.isFreePlaySong)
+  );
   const [showHandGuide, setShowHandGuide] = useState<boolean>(true);
   const [speakerMuted, setSpeakerMuted] = useState<boolean>(initialInputMode === 'mic');
 
@@ -145,6 +162,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   const beatRef = useRef<number>(0);
   const stepIdxRef = useRef<number>(0);
   const statusesRef = useRef<StepStatus[]>(lesson.steps.map(() => 'pending'));
+  const slowStepsRef = useRef<Set<number>>(new Set());
   const waitingSinceRef = useRef<number>(0);
   const lastHitAtRef = useRef<number>(0);
   const lastHitMidisRef = useRef<number[]>([]);
@@ -174,10 +192,12 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     return { minMidi: Math.max(36, low - 1), maxMidi: Math.min(96, high + 1) };
   }, [lesson]);
 
-  // Reset state whenever lesson changes
+  // Reset state whenever lesson or prescribed launch options change
   useEffect(() => {
     setHandFilter(lesson.hands === 'both' ? 'both' : lesson.hands);
-    setShowNoteNames(lesson.levelNumber <= 3 || Boolean(lesson.isFreePlaySong));
+    setPracticeMode(initialPracticeMode ?? 'wait');
+    setTempoPercent(initialTempoPercent ?? 100);
+    setShowNoteNames(isKids || lesson.levelNumber <= 3 || Boolean(lesson.isFreePlaySong));
     setLoopRange(null);
     setLoopAnchorBar(null);
     setShowIntro(true);
@@ -185,7 +205,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     setSavedToCloud(false);
     resetProgressState();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lesson.id]);
+  }, [lesson.id, initialPracticeMode, initialTempoPercent, isKids]);
 
   // Keep synth mute state synced (during demo mode always unmute so user hears the demo!)
   useEffect(() => {
@@ -207,34 +227,39 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     [lesson.steps, handFilter]
   );
 
-  const resetProgressState = useCallback(() => {
-    const startBeat = loopRange ? loopRange[0] : 0;
-    const firstIdx = Math.max(
-      0,
-      lesson.steps.findIndex((s) => s.beat >= startBeat - 0.001)
-    );
-    beatRef.current = startBeat;
-    stepIdxRef.current = firstIdx;
-    statusesRef.current = lesson.steps.map((_, i) => (i < firstIdx ? 'hit' : 'pending'));
-    waitingSinceRef.current = 0;
-    lastHitAtRef.current = 0;
-    lastHitMidisRef.current = [];
-    lastMetronomeBeatRef.current = -1;
-    lastBackingStepRef.current = -1;
-    finishedRef.current = false;
-    statsRef.current = { score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, miss: 0 };
+  const resetProgressState = useCallback(
+    (overrideLoop?: [number, number] | null) => {
+      const effectiveLoop = overrideLoop !== undefined ? overrideLoop : loopRange;
+      const startBeat = effectiveLoop ? effectiveLoop[0] : 0;
+      const firstIdx = Math.max(
+        0,
+        lesson.steps.findIndex((s) => s.beat >= startBeat - 0.001)
+      );
+      beatRef.current = startBeat;
+      stepIdxRef.current = firstIdx;
+      statusesRef.current = lesson.steps.map((_, i) => (i < firstIdx ? 'hit' : 'pending'));
+      slowStepsRef.current.clear();
+      waitingSinceRef.current = 0;
+      lastHitAtRef.current = 0;
+      lastHitMidisRef.current = [];
+      lastMetronomeBeatRef.current = -1;
+      lastBackingStepRef.current = -1;
+      finishedRef.current = false;
+      statsRef.current = { score: 0, combo: 0, maxCombo: 0, perfect: 0, good: 0, miss: 0 };
 
-    setCurrentBeat(startBeat);
-    setActiveStepIndex(firstIdx);
-    setStepStatuses([...statusesRef.current]);
-    setScore(0);
-    setCombo(0);
-    setPerfectCount(0);
-    setGoodCount(0);
-    setMissCount(0);
-    setDemoMidis([]);
-    setFeedbackPopup(null);
-  }, [lesson.steps, loopRange]);
+      setCurrentBeat(startBeat);
+      setActiveStepIndex(firstIdx);
+      setStepStatuses([...statusesRef.current]);
+      setScore(0);
+      setCombo(0);
+      setPerfectCount(0);
+      setGoodCount(0);
+      setMissCount(0);
+      setDemoMidis([]);
+      setFeedbackPopup(null);
+    },
+    [lesson.steps, loopRange]
+  );
 
   const triggerFeedback = useCallback((label: string, tone: 'perfect' | 'good' | 'miss') => {
     setFeedbackPopup({ id: performance.now(), label, tone });
@@ -414,12 +439,38 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     const { score: finalScore, maxCombo: finalMaxCombo, perfect, good, miss } = statsRef.current;
     const judgedTotal = Math.max(1, perfect + good + miss);
     const accuracy = Math.min(100, Math.round(((perfect + good * 0.75) / judgedTotal) * 100));
-    const stars = accuracy >= 92 ? 3 : accuracy >= 78 ? 2 : accuracy >= 60 ? 1 : 0;
+    const rawStars = accuracy >= 92 ? 3 : accuracy >= 78 ? 2 : accuracy >= 60 ? 1 : 0;
+    // 3rd star requires near-real tempo (>= 85%) so players build true fluency
+    const stars = rawStars === 3 && tempoPercent < 85 ? 2 : rawStars;
     const durationSec = Math.max(
       5,
       Math.round((performance.now() - (sessionStartTimeRef.current || performance.now())) / 1000)
     );
-    const xpEarned = Math.round(35 + stars * 30 + Math.floor(accuracy * 0.5) + lesson.levelNumber * 12);
+    const xpEarned = Math.round(
+      35 + stars * 30 + Math.floor(accuracy * 0.5) + lesson.levelNumber * 12
+    );
+
+    // Identify weakest 2-bar span (missed notes weight 2, hesitant >1.8s steps weight 1)
+    const barIssues = new Map<number, number>();
+    lesson.steps.forEach((step, idx) => {
+      const barNum = Math.min(totalBars, Math.max(1, Math.floor(step.beat / beatsPerBar) + 1));
+      let weight = 0;
+      if (statusesRef.current[idx] === 'miss') weight += 2;
+      if (slowStepsRef.current.has(idx)) weight += 1;
+      if (weight > 0) {
+        barIssues.set(barNum, (barIssues.get(barNum) ?? 0) + weight);
+      }
+    });
+    let worstBar = 0;
+    let worstWeight = 0;
+    barIssues.forEach((w, b) => {
+      if (w > worstWeight) {
+        worstWeight = w;
+        worstBar = b;
+      }
+    });
+    const weakBars: [number, number] | null =
+      worstBar > 0 ? [worstBar, Math.min(totalBars, worstBar + 1)] : null;
 
     const sessionSummary: SessionSummary = {
       lesson,
@@ -431,6 +482,8 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       goodCount: good,
       missCount: miss,
       tempoPercent,
+      practiceMode,
+      weakBars,
       inputMode,
       durationSec,
       xpEarned,
@@ -440,7 +493,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     setSummary(sessionSummary);
     pianoSynth.playSuccessChime();
 
-    // Auto-save to Firestore if signed in with Google, or to device if in Guest mode
+    // Auto-save to Firestore if signed in (Gmail / PIN), or to device if in Guest mode
     if (isSignedIn || isGuest) {
       setSavingCloud(true);
       try {
@@ -454,17 +507,20 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       }
     }
   }, [
+    beatsPerBar,
     bestPreviousScore,
     inputMode,
     isGuest,
     isSignedIn,
     lesson,
     onCompleteSession,
+    practiceMode,
     tempoPercent,
+    totalBars,
   ]);
 
   const startPractice = useCallback(
-    (demo = false) => {
+    (demo = false, overrideLoop?: [number, number] | null) => {
       pianoSynth.unlock();
       if (!demo && inputMode === 'mic') {
         void livePitchEngine
@@ -480,7 +536,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       setSavedToCloud(false);
       setSavedLocally(false);
       setIsDemoMode(demo);
-      resetProgressState();
+      resetProgressState(overrideLoop);
       sessionStartTimeRef.current = performance.now();
 
       if (demo || practiceMode === 'rhythm') {
@@ -509,7 +565,22 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         setIsPlaying(true);
       }
     },
-    [beatsPerBar, effectiveBpm, practiceMode, resetProgressState]
+    [beatsPerBar, effectiveBpm, inputMode, practiceMode, resetProgressState]
+  );
+
+  const handleDrillWeakBars = useCallback(
+    (barStart: number, barEnd: number) => {
+      const nextLoop: [number, number] = [
+        Math.max(0, (barStart - 1) * beatsPerBar),
+        Math.min(totalBeats, barEnd * beatsPerBar),
+      ];
+      setLoopRange(nextLoop);
+      setLoopAnchorBar(null);
+      setTempoPercent(75);
+      setAutoTempo(true);
+      startPractice(false, nextLoop);
+    },
+    [beatsPerBar, startPractice, totalBeats]
   );
 
   // Combine currently sounding MIDI notes from active input(s)
@@ -702,6 +773,9 @@ export const PianoStage: React.FC<PianoStageProps> = ({
           if (matched && now - lastHitAtRef.current >= minReattackMs && hasFreshOnset) {
             const waitMs = now - waitingSinceRef.current;
             const isPerfect = waitMs < 950;
+            if (waitMs > 1800) {
+              slowStepsRef.current.add(activeIdx);
+            }
 
             statusesRef.current[activeIdx] = 'hit';
             setStepStatuses([...statusesRef.current]);
@@ -711,14 +785,25 @@ export const PianoStage: React.FC<PianoStageProps> = ({
               statsRef.current.maxCombo,
               statsRef.current.combo
             );
+            const nextCombo = statsRef.current.combo;
+            const isMilestone = nextCombo > 0 && nextCombo % 10 === 0;
             if (isPerfect) {
               statsRef.current.perfect += 1;
-              statsRef.current.score += 100 + statsRef.current.combo * 5;
-              triggerFeedback('PERFECT', 'perfect');
+              statsRef.current.score += 100 + nextCombo * 5;
+              triggerFeedback(
+                isMilestone
+                  ? isKids
+                    ? `KOMBO ${nextCombo}x! 🔥`
+                    : `KOMBO ${nextCombo}x!`
+                  : isKids
+                    ? 'HEBAT! ⭐'
+                    : 'PERFECT',
+                'perfect'
+              );
             } else {
               statsRef.current.good += 1;
-              statsRef.current.score += 75 + statsRef.current.combo * 3;
-              triggerFeedback('TEPAT', 'good');
+              statsRef.current.score += 75 + nextCombo * 3;
+              triggerFeedback(isKids ? 'BAGUS! ✨' : 'TEPAT', 'good');
             }
 
             setScore(statsRef.current.score);
@@ -782,14 +867,25 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                 statsRef.current.maxCombo,
                 statsRef.current.combo
               );
+              const nextCombo = statsRef.current.combo;
+              const isMilestone = nextCombo > 0 && nextCombo % 10 === 0;
               if (isPerfect) {
                 statsRef.current.perfect += 1;
-                statsRef.current.score += 120 + statsRef.current.combo * 8;
-                triggerFeedback('PERFECT', 'perfect');
+                statsRef.current.score += 120 + nextCombo * 8;
+                triggerFeedback(
+                  isMilestone
+                    ? isKids
+                      ? `KOMBO ${nextCombo}x! 🔥`
+                      : `KOMBO ${nextCombo}x!`
+                    : isKids
+                      ? 'HEBAT! ⭐'
+                      : 'PERFECT',
+                  'perfect'
+                );
               } else {
                 statsRef.current.good += 1;
-                statsRef.current.score += 80 + statsRef.current.combo * 4;
-                triggerFeedback('GOOD', 'good');
+                statsRef.current.score += 80 + nextCombo * 4;
+                triggerFeedback(isKids ? 'BAGUS! ✨' : 'GOOD', 'good');
               }
 
               setScore(statsRef.current.score);
@@ -810,7 +906,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
             statsRef.current.miss += 1;
             setCombo(0);
             setMissCount(statsRef.current.miss);
-            triggerFeedback('TERLEWAT', 'miss');
+            triggerFeedback(isKids ? 'COBA LAGI' : 'TERLEWAT', 'miss');
             stepIdxRef.current += 1;
             setActiveStepIndex(stepIdxRef.current);
           }
@@ -840,6 +936,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     handFilter,
     inputMode,
     isDemoMode,
+    isKids,
     isPlaying,
     lesson.steps,
     loopRange,
@@ -957,9 +1054,9 @@ export const PianoStage: React.FC<PianoStageProps> = ({
           </button>
 
           <div className="stage-title-wrap">
-            <h1 className="stage-lesson-title">{lesson.title}</h1>
+            <h1 className="stage-lesson-title">{displayLessonTitle}</h1>
             <div className="stage-lesson-meta">
-              <span>Level {lesson.levelNumber}</span>
+              <span>{isKids ? `Pulau ${lesson.levelNumber}` : `Level ${lesson.levelNumber}`}</span>
               <span>•</span>
               <span className="mono">{effectiveBpm} BPM</span>
               <span>•</span>
@@ -1527,6 +1624,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
               detectedMidis={combinedDetectedMidis}
               showNoteNames={showNoteNames}
               handFilter={handFilter}
+              audienceMode={audienceMode}
             />
           </div>
         )}
@@ -1546,7 +1644,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         <div className="stage-progress-fill" style={{ width: `${progressPercent}%` }} />
       </div>
 
-      {/* Sculpted Acoustic Piano Keyboard with Live Hand-Zone Brackets */}
+      {/* Sculpted Acoustic Piano Keyboard with Live Hand-Zone Brackets & Kids Rainbow Solfege */}
       <PianoKeyboard
         minMidi={minMidi}
         maxMidi={maxMidi}
@@ -1556,6 +1654,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         handGuidance={handGuidance}
         showLabels={showNoteNames}
         showFingerGuides={showHandGuide}
+        audienceMode={audienceMode}
         onKeyDown={handleVirtualKeyDown}
         onKeyUp={handleVirtualKeyUp}
       />
@@ -1565,17 +1664,28 @@ export const PianoStage: React.FC<PianoStageProps> = ({
         <div className="modal-backdrop">
           <div className="modal-card">
             <div className="modal-header">
-              <div>
-                <div className="hero-kicker">
-                  {lesson.isFreePlaySong
-                    ? `Mode Bebas · ${lesson.category}`
-                    : `Level ${lesson.levelNumber} · ${lesson.category}`}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                {isKids && <MiloCatMascot mood="happy" size={48} />}
+                <div>
+                  <div className="hero-kicker">
+                    {lesson.isFreePlaySong
+                      ? `Mode Bebas · ${lesson.category}`
+                      : lesson.isBossExam
+                        ? isKids
+                          ? `🏆 Ujian Kelulusan Pulau ${lesson.levelNumber}`
+                          : `🏆 Ujian Kelulusan Level ${lesson.levelNumber}`
+                        : isKids
+                          ? `Pulau ${lesson.levelNumber} · Tahap ${lesson.levelNumber}.${lesson.orderInLevel}`
+                          : `Level ${lesson.levelNumber} · ${lesson.category}`}
+                  </div>
+                  <h2 className="modal-title" style={{ marginTop: 4 }}>
+                    {displayLessonTitle}
+                  </h2>
                 </div>
-                <h2 className="modal-title" style={{ marginTop: 4 }}>
-                  {lesson.title}
-                </h2>
               </div>
-              <span className="level-completion-pill">{lesson.bpm} BPM</span>
+              <span className="level-completion-pill">
+                {effectiveBpm} BPM ({tempoPercent}%)
+              </span>
             </div>
 
             <HandPositionGuide
@@ -1584,7 +1694,14 @@ export const PianoStage: React.FC<PianoStageProps> = ({
               handPositionHint={lesson.handPositionHint}
             />
 
-            <p style={{ margin: '0 0 10px', color: 'var(--ink-secondary)', lineHeight: 1.55, fontSize: '0.88rem' }}>
+            <p
+              style={{
+                margin: '0 0 10px',
+                color: 'var(--ink-secondary)',
+                lineHeight: 1.55,
+                fontSize: '0.88rem',
+              }}
+            >
               {lesson.introSummary}
             </p>
 
@@ -1615,6 +1732,10 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                   : inputMode === 'midi'
                     ? 'Digital Piano MIDI'
                     : 'Piano Layar / Keyboard'}
+                {' · '}
+                <span className="mono">
+                  {practiceMode === 'rhythm' ? 'Mode Irama' : 'Mode Tunggu'}
+                </span>
               </div>
               <button
                 type="button"
@@ -1633,7 +1754,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                 onClick={() => startPractice(true)}
               >
                 <Headphones size={16} />
-                Tonton & Dengar Demo
+                {isKids ? 'Dengar Contoh Lagu' : 'Tonton & Dengar Demo'}
               </button>
               <button
                 type="button"
@@ -1642,7 +1763,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
                 onClick={() => startPractice(false)}
               >
                 <Play size={16} />
-                Mulai Bermain Sekarang
+                {isKids ? 'Ayo Mainkan Sekarang!' : 'Mulai Bermain Sekarang'}
               </button>
             </div>
           </div>
@@ -1650,180 +1771,328 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       )}
 
       {/* Post-Performance Summary Modal */}
-      {summary && (
-        <div className="modal-backdrop">
-          <div className="modal-card">
-            <div style={{ textAlign: 'center', marginBottom: 14 }}>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  gap: 8,
-                  marginBottom: 10,
-                }}
-              >
-                {[1, 2, 3].map((idx) => (
-                  <Star
-                    key={idx}
-                    size={36}
-                    fill={idx <= summary.stars ? '#d99b38' : 'transparent'}
-                    color={idx <= summary.stars ? '#b87b22' : '#c9bfb3'}
-                    strokeWidth={1.8}
-                  />
-                ))}
-              </div>
-              <h2 className="modal-title">
-                {summary.stars === 3
-                  ? 'Permainan Luar Biasa!'
-                  : summary.stars === 2
-                    ? 'Sangat Bagus — Terus Asah!'
-                    : summary.stars === 1
-                      ? 'Lulus! Siap Sempurnakan Lagi'
-                      : 'Tetap Semangat — Coba Tempo Lebih Pelan'}
-              </h2>
-              <p style={{ margin: '6px 0 0', color: 'var(--ink-secondary)', fontSize: '0.9rem' }}>
-                {lesson.title} · +{summary.xpEarned} XP
-                {summary.isNewBest ? ' · Rekor Baru!' : ''}
-              </p>
-            </div>
+      {summary &&
+        (() => {
+          const projectedAttempts = Math.max(
+            previousProgress?.attempts ?? 0,
+            (previousProgress?.attempts ?? 0) + 1
+          );
+          const projectedBestAcc = Math.max(previousProgress?.bestAccuracy ?? 0, summary.accuracy);
+          const projectedBestTempo = Math.max(
+            previousProgress?.bestTempoPercent ?? 0,
+            summary.accuracy >= 60 ? summary.tempoPercent : 0
+          );
+          const isNowMastered =
+            !lesson.isFreePlaySong &&
+            projectedAttempts >= 2 &&
+            projectedBestAcc >= 86 &&
+            projectedBestTempo >= 90;
 
-            <div className="summary-stats-grid">
-              <div className="summary-stat-box">
-                <div className="summary-stat-val">{summary.accuracy}%</div>
-                <div className="summary-stat-lbl">Akurasi</div>
-              </div>
-              <div className="summary-stat-box">
-                <div className="summary-stat-val">{summary.score}</div>
-                <div className="summary-stat-lbl">Skor</div>
-              </div>
-              <div className="summary-stat-box">
-                <div className="summary-stat-val">{summary.maxCombo}x</div>
-                <div className="summary-stat-lbl">Kombo Maks</div>
-              </div>
-            </div>
+          let coachVerdictTitle = '';
+          let coachVerdictBody = '';
+          if (lesson.isFreePlaySong) {
+            coachVerdictTitle = isKids
+              ? 'Lagu Bebas Berhasil Dimainkan!'
+              : 'Evaluasi Repertoar Mode Bebas';
+            coachVerdictBody =
+              summary.accuracy >= 88
+                ? 'Permainan sangat bersih dan ekspresif! Coba naikkan tempo atau mainkan dengan 2 tangan penuh.'
+                : 'Ulangi bagian reff dengan tempo 75–85% agar perpindahan jari semakin mulus.';
+          } else if (isNowMastered) {
+            coachVerdictTitle = isKids
+              ? 'HORE! Mahkota Mahir 👑 Terkunci!'
+              : 'Mahkota Mahir 👑 Terkunci (Memori Otot Lulus)';
+            coachVerdictBody = isKids
+              ? `Hebat sekali! Kamu sudah berlatih ${projectedAttempts}x dengan akurasi terbaik ${projectedBestAcc}% di tempo ${projectedBestTempo}%. Kamu siap lanjut ke misi berikutnya!`
+              : `Penguasaan terverifikasi (${projectedAttempts}x latihan · Akurasi terbaik ${projectedBestAcc}% · Tempo ${projectedBestTempo}%). Memori jari Anda sudah stabil!`;
+          } else if (summary.accuracy < 60) {
+            coachVerdictTitle = isKids
+              ? 'Kata Milo: Kita Pelan-Pelan Dulu Yuk!'
+              : 'Saran Guru: Turunkan Tempo & Latih Ulang';
+            coachVerdictBody = isKids
+              ? 'Belum mencapai 60%, tapi tidak apa-apa! Ayo ulangi dengan Mode Tunggu atau latih birama sulit di bawah pelan-pelan.'
+              : 'Akurasi masih di bawah 60%. Gunakan Mode Tunggu di tempo 70–75% untuk memastikan posisi jari benar sebelum menaikkan kecepatan.';
+          } else if (projectedAttempts < 2) {
+            coachVerdictTitle = isKids
+              ? 'Lulus Tahap 1! Ulangi 1x Lagi untuk Mahkota 👑'
+              : 'Tahap 1 Lulus — Ulangi 1x Lagi untuk Mahkota Mahir 👑';
+            coachVerdictBody = isKids
+              ? 'Jari-jarimu mulai hafal! Mainkan 1 kali lagi di Tempo 90–100% supaya Mahkota Mahir 👑 menjadi milikmu!'
+              : 'Satu kali lulus baru mengenalkan pola nada. Ulangi minimal 1x lagi (Akurasi ≥ 86% & Tempo ≥ 90%) untuk mengunci memori otot & meraih Mahkota Mahir 👑.';
+          } else if (projectedBestTempo < 90) {
+            coachVerdictTitle = isKids
+              ? 'Tinggal Naikkan Kecepatan ke 90–100%!'
+              : 'Hampir Mahir — Tingkatkan Tempo ke ≥ 90%';
+            coachVerdictBody = `Anda sudah berlatih ${projectedAttempts}x (akurasi terbaik ${projectedBestAcc}%), namun tempo terbaik baru ${projectedBestTempo}%. Mainkan di Tempo 90–100% untuk meraih Mahkota Mahir 👑 & Bintang ke-3!`;
+          } else {
+            coachVerdictTitle = isKids
+              ? 'Sedikit Lagi Menuju Mahkota Mahir 👑!'
+              : 'Pertajam Akurasi ke ≥ 86% untuk Mahkota Mahir 👑';
+            coachVerdictBody = `Anda sudah ${projectedAttempts}x berlatih di tempo ${projectedBestTempo}%, dengan akurasi terbaik ${projectedBestAcc}%. Capai akurasi ≥ 86% agar Mahkota Mahir 👑 terkunci!`;
+          }
 
-            {/* Cloud / Guest Save status */}
-            <div
-              style={{
-                padding: '12px 14px',
-                borderRadius: 12,
-                background:
-                  savedToCloud || savedLocally
-                    ? 'var(--hand-right-soft)'
-                    : 'var(--accent-brass-soft)',
-                marginBottom: 18,
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                fontSize: '0.84rem',
-              }}
-            >
-              {savingCloud ? (
-                <span>Menyimpan progres Anda...</span>
-              ) : savedToCloud ? (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontWeight: 600,
-                    color: 'var(--hand-right)',
-                  }}
-                >
-                  <CheckCircle2 size={16} />
-                  Progres & skor tersimpan otomatis di akun cloud Anda.
-                </span>
-              ) : savedLocally ? (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    fontWeight: 600,
-                    color: 'var(--hand-right)',
-                  }}
-                >
-                  <CheckCircle2 size={16} />
-                  Progres tersimpan di perangkat ini (Mode Tamu / Guest).
-                </span>
-              ) : (
-                <>
-                  <span>
-                    Simpan progres Anda dengan <strong>Mode Tamu</strong> (tanpa Gmail) atau{' '}
-                    <strong>Google</strong> (sinkron antar perangkat).
-                  </span>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-emerald btn-sm"
-                      onClick={async () => {
-                        const res = await onCompleteSession(summary, { forceGuestSave: true });
-                        setSavedLocally(res.savedLocally);
-                      }}
-                    >
-                      Simpan sbg Tamu
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-accent btn-sm"
-                      onClick={async () => {
-                        if (firebaseReady) {
-                          setSavingCloud(true);
-                          try {
-                            const res = await onCompleteSession(summary);
-                            setSavedToCloud(res.savedToCloud);
-                          } finally {
-                            setSavingCloud(false);
-                          }
-                        } else {
-                          await onSignInPrompt();
-                        }
-                      }}
-                    >
-                      Simpan Google
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
+          return (
+            <div className="modal-backdrop">
+              <div className="modal-card" style={{ position: 'relative', overflow: 'hidden' }}>
+                {(summary.stars === 3 || isNowMastered) && <CelebrationConfetti />}
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' }}>
-              <button type="button" className="btn btn-ghost" onClick={onExit}>
-                {lesson.isFreePlaySong ? 'Kembali ke Mode Bebas' : 'Kembali ke Kurikulum'}
-              </button>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {summary.accuracy >= 85 && tempoPercent < 100 && (
-                  <button
-                    type="button"
-                    className="btn btn-emerald"
-                    onClick={() => {
-                      setTempoPercent((prev) => Math.min(100, prev + 10));
-                      startPractice(false);
+                <div style={{ textAlign: 'center', marginBottom: 14 }}>
+                  {isKids && (
+                    <div style={{ marginBottom: 6 }}>
+                      <MiloCatMascot mood={summary.stars >= 2 ? 'cheer' : 'coach'} size={54} />
+                    </div>
+                  )}
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      gap: 8,
+                      marginBottom: 8,
                     }}
                   >
-                    <Gauge size={15} />
-                    Naik Tempo {Math.min(100, tempoPercent + 10)}%
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => startPractice(false)}
+                    {[1, 2, 3].map((idx) => (
+                      <Star
+                        key={idx}
+                        size={34}
+                        fill={idx <= summary.stars ? '#d99b38' : 'transparent'}
+                        color={idx <= summary.stars ? '#b87b22' : '#c9bfb3'}
+                        strokeWidth={1.8}
+                      />
+                    ))}
+                  </div>
+                  <h2 className="modal-title">
+                    {summary.stars === 3
+                      ? isKids
+                        ? 'Luar Biasa! Bintang Penuh!'
+                        : 'Permainan Luar Biasa!'
+                      : summary.stars === 2
+                        ? isKids
+                          ? 'Hebat Sekali — Ayo Kejar 3 Bintang!'
+                          : 'Sangat Bagus — Terus Asah!'
+                        : summary.stars === 1
+                          ? 'Lulus! Siap Sempurnakan Lagi'
+                          : 'Tetap Semangat — Coba Tempo Lebih Pelan'}
+                  </h2>
+                  <p
+                    style={{
+                      margin: '5px 0 0',
+                      color: 'var(--ink-secondary)',
+                      fontSize: '0.88rem',
+                    }}
+                  >
+                    {displayLessonTitle} · Tempo {summary.tempoPercent}% · +{summary.xpEarned} XP
+                    {summary.isNewBest ? ' · Rekor Baru!' : ''}
+                  </p>
+                </div>
+
+                <div className="summary-stats-grid" style={{ margin: '14px 0' }}>
+                  <div className="summary-stat-box">
+                    <div className="summary-stat-val">{summary.accuracy}%</div>
+                    <div className="summary-stat-lbl">Akurasi</div>
+                  </div>
+                  <div className="summary-stat-box">
+                    <div className="summary-stat-val">{summary.score}</div>
+                    <div className="summary-stat-lbl">Skor</div>
+                  </div>
+                  <div className="summary-stat-box">
+                    <div className="summary-stat-val">{summary.maxCombo}x</div>
+                    <div className="summary-stat-lbl">Kombo Maks</div>
+                  </div>
+                </div>
+
+                {/* Virtual Piano Coach Mastery & Weak-Bar Evaluation Box */}
+                <div className={`coach-summary-box ${isNowMastered ? 'mastered' : ''}`}>
+                  <div className="coach-summary-header">
+                    <span className="coach-summary-title">
+                      <Crown size={15} />
+                      <span>{coachVerdictTitle}</span>
+                    </span>
+                    {!lesson.isFreePlaySong && (
+                      <span className="mono coach-attempt-pill">
+                        Latihan ke-{projectedAttempts}
+                      </span>
+                    )}
+                  </div>
+                  <p className="coach-summary-body">{coachVerdictBody}</p>
+
+                  <div className="coach-summary-actions">
+                    {summary.weakBars && (
+                      <button
+                        type="button"
+                        id="summary-drill-weak-bars-btn"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() =>
+                          handleDrillWeakBars(summary.weakBars![0], summary.weakBars![1])
+                        }
+                      >
+                        <Repeat size={13} />
+                        <span>
+                          Latih Birama Sulit (B{summary.weakBars[0]}–B{summary.weakBars[1]} · Loop
+                          75%)
+                        </span>
+                      </button>
+                    )}
+
+                    {practiceMode === 'wait' && summary.accuracy >= 78 && (
+                      <button
+                        type="button"
+                        className="btn btn-accent btn-sm"
+                        onClick={() => {
+                          setPracticeMode('rhythm');
+                          setTempoPercent((prev) => Math.max(90, prev));
+                          setLoopRange(null);
+                          startPractice(false, null);
+                        }}
+                      >
+                        <Play size={13} />
+                        <span>Uji di Mode Irama (≥90%)</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Cloud / Guest Save status */}
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 12,
+                    background:
+                      savedToCloud || savedLocally
+                        ? 'var(--hand-right-soft)'
+                        : 'var(--accent-brass-soft)',
+                    marginBottom: 16,
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    fontSize: '0.82rem',
+                  }}
                 >
-                  <RotateCcw size={15} />
-                  Mainkan Lagi
-                </button>
-                {hasNextLesson && (
-                  <button type="button" className="btn btn-primary" onClick={onNextLesson}>
-                    {lesson.isFreePlaySong ? 'Lagu Berikutnya' : 'Pelajaran Berikutnya'}
+                  {savingCloud ? (
+                    <span>Menyimpan progres Anda...</span>
+                  ) : savedToCloud ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontWeight: 600,
+                        color: 'var(--hand-right)',
+                      }}
+                    >
+                      <CheckCircle2 size={15} />
+                      Progres & kemahiran tersimpan otomatis di akun cloud Anda.
+                    </span>
+                  ) : savedLocally ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontWeight: 600,
+                        color: 'var(--hand-right)',
+                      }}
+                    >
+                      <CheckCircle2 size={15} />
+                      Progres tersimpan di perangkat ini (Mode Tamu / Guest).
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        Simpan progres dengan <strong>Nama + PIN</strong>,{' '}
+                        <strong>Mode Tamu</strong>, atau <strong>Google</strong>.
+                      </span>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-emerald btn-sm"
+                          onClick={async () => {
+                            const res = await onCompleteSession(summary, { forceGuestSave: true });
+                            setSavedLocally(res.savedLocally);
+                          }}
+                        >
+                          Simpan sbg Tamu
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-accent btn-sm"
+                          onClick={async () => {
+                            await onSignInPrompt();
+                          }}
+                        >
+                          {firebaseReady ? 'Akun PIN / Google' : 'Masuk Akun'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <button type="button" className="btn btn-ghost" onClick={onExit}>
+                    {lesson.isFreePlaySong
+                      ? 'Kembali ke Mode Bebas'
+                      : isKids
+                        ? 'Kembali ke Peta Pulau'
+                        : 'Kembali ke Kurikulum'}
                   </button>
-                )}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {summary.accuracy >= 85 && tempoPercent < 100 && (
+                      <button
+                        type="button"
+                        className="btn btn-emerald"
+                        onClick={() => {
+                          setTempoPercent((prev) => Math.min(100, prev + 10));
+                          setLoopRange(null);
+                          startPractice(false, null);
+                        }}
+                      >
+                        <Gauge size={15} />
+                        Naik Tempo {Math.min(100, tempoPercent + 10)}%
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={
+                        !isNowMastered && !lesson.isFreePlaySong
+                          ? 'btn btn-primary'
+                          : 'btn btn-secondary'
+                      }
+                      onClick={() => {
+                        setLoopRange(null);
+                        startPractice(false, null);
+                      }}
+                    >
+                      <RotateCcw size={15} />
+                      {!isNowMastered && !lesson.isFreePlaySong
+                        ? 'Ulangi & Lancarkan'
+                        : 'Mainkan Lagi'}
+                    </button>
+                    {hasNextLesson && (
+                      <button
+                        type="button"
+                        className={
+                          isNowMastered || lesson.isFreePlaySong
+                            ? 'btn btn-primary'
+                            : 'btn btn-secondary'
+                        }
+                        onClick={onNextLesson}
+                      >
+                        {lesson.isFreePlaySong ? 'Lagu Berikutnya' : 'Tahap Berikutnya'}
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
     </div>
   );
 };

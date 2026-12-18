@@ -12,7 +12,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { getLessonsByLevel } from '../data/curriculum';
+import { computeCurriculumUnlockedLevel } from '../data/masterySystem';
 import {
   InputMode,
   LessonProgressRecord,
@@ -193,17 +193,7 @@ export function subscribePracticeSessions(
 export function computeUnlockedLevel(
   progressMap: Record<string, LessonProgressRecord>
 ): number {
-  let unlocked = 1;
-  for (let lvl = 1; lvl <= 5; lvl++) {
-    const levelLessons = getLessonsByLevel(lvl);
-    const completedCount = levelLessons.filter((l) => progressMap[l.id]?.completed).length;
-    if (completedCount >= 2) {
-      unlocked = lvl + 1;
-    } else {
-      break;
-    }
-  }
-  return clampInt(unlocked, 1, 6);
+  return clampInt(computeCurriculumUnlockedLevel(progressMap), 1, 6);
 }
 
 /**

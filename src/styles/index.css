@@ -2345,3 +2345,976 @@ button {
   }
 }
 
+/* ==========================================================================
+   Kids Adventure Theme ([data-theme="kids"]) & Deep Mastery Gamification UI
+   ========================================================================== */
+
+:root[data-theme='kids'],
+.app-shell[data-theme='kids'] {
+  --bg-canvas: #fff9eb;
+  --bg-surface: #ffffff;
+  --bg-surface-subtle: #fff0c7;
+  --bg-surface-hover: #ffe5a3;
+
+  --ink-primary: #24190e;
+  --ink-secondary: #5a442d;
+  --ink-muted: #8a7054;
+  --ink-inverse: #fffdf7;
+
+  --border-subtle: rgba(120, 82, 24, 0.12);
+  --border-strong: rgba(120, 82, 24, 0.24);
+
+  --accent-brass: #e06d00;
+  --accent-brass-soft: rgba(251, 133, 0, 0.14);
+  --accent-brass-bright: #ffb703;
+
+  --hand-right: #159385;
+  --hand-right-soft: rgba(21, 147, 133, 0.14);
+  --hand-right-bright: #2ec4b6;
+
+  --hand-left: #1a73a8;
+  --hand-left-soft: rgba(26, 115, 168, 0.14);
+  --hand-left-bright: #3aa1db;
+
+  --radius-md: 15px;
+  --radius-lg: 24px;
+}
+
+.app-shell[data-theme='kids'] .top-nav {
+  background: rgba(255, 249, 235, 0.93);
+}
+
+.app-shell[data-theme='kids'] .brand-title,
+.app-shell[data-theme='kids'] .hero-title,
+.app-shell[data-theme='kids'] .section-heading,
+.app-shell[data-theme='kids'] .level-title,
+.app-shell[data-theme='kids'] .modal-title,
+.app-shell[data-theme='kids'] .rank-title {
+  font-family: var(--font-sans);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.app-shell[data-theme='kids'] .btn-primary {
+  background: #ea6900;
+  border-color: #d45d00;
+  color: #ffffff;
+}
+
+.app-shell[data-theme='kids'] .btn-primary:hover {
+  background: #d45d00;
+}
+
+.app-shell[data-theme='kids'] .nav-tab.active {
+  background: #ea6900;
+  color: #ffffff;
+}
+
+.app-shell[data-theme='kids'] .hero-progress-card {
+  background: linear-gradient(160deg, #16314f 0%, #1f466e 100%);
+}
+
+.app-shell[data-theme='kids'] .level-block.level-theme-1 {
+  background: linear-gradient(180deg, #fffdf4 0%, #ffffff 110px);
+}
+.app-shell[data-theme='kids'] .level-block.level-theme-2 {
+  background: linear-gradient(180deg, #fff7f9 0%, #ffffff 110px);
+}
+.app-shell[data-theme='kids'] .level-block.level-theme-3 {
+  background: linear-gradient(180deg, #f3fbff 0%, #ffffff 110px);
+}
+.app-shell[data-theme='kids'] .level-block.level-theme-4 {
+  background: linear-gradient(180deg, #f3fdf8 0%, #ffffff 110px);
+}
+.app-shell[data-theme='kids'] .level-block.level-theme-5 {
+  background: linear-gradient(180deg, #fff9f0 0%, #ffffff 110px);
+}
+.app-shell[data-theme='kids'] .level-block.level-theme-6 {
+  background: linear-gradient(180deg, #fff6f2 0%, #ffffff 110px);
+}
+
+.app-shell[data-theme='kids'] .level-block.locked {
+  background: #f9f2e1;
+}
+
+/* TopNav Audience Pill */
+.audience-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+
+.audience-nav-pill.kids {
+  background: #fff0c7;
+  border-color: rgba(224, 109, 0, 0.35);
+  color: #b45300;
+}
+
+.audience-nav-pill:hover {
+  background: var(--bg-surface-subtle);
+}
+
+/* Family Mode Switcher Banner in CurriculumView */
+.family-theme-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 18px;
+  margin-bottom: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+.family-theme-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.family-theme-info strong {
+  display: block;
+  font-size: 0.92rem;
+  color: var(--ink-primary);
+}
+
+.family-theme-info span {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
+
+.family-theme-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--bg-surface-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  flex-shrink: 0;
+}
+
+.family-theme-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.family-switch-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+
+.family-switch-btn.active-kids {
+  background: #ea6900;
+  color: #ffffff;
+}
+
+.family-switch-btn.active-adult {
+  background: #1a1714;
+  color: #faf7f0;
+}
+
+/* Audience Age Picker Cards (AuthModal & ProfileView) */
+.audience-picker-section {
+  margin-bottom: 14px;
+}
+
+.audience-picker-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  margin-bottom: 7px;
+}
+
+.audience-cards-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.audience-choice-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  text-align: left;
+  transition: all var(--transition-fast);
+}
+
+.audience-choice-card:hover {
+  background: var(--bg-surface-subtle);
+}
+
+.audience-choice-card.kids.selected {
+  background: #fff3d1;
+  border-color: #e06d00;
+  box-shadow: 0 3px 10px rgba(224, 109, 0, 0.12);
+}
+
+.audience-choice-card.adult.selected {
+  background: #f1ece2;
+  border-color: #1a1714;
+  box-shadow: 0 3px 10px rgba(26, 23, 20, 0.08);
+}
+
+.audience-choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.audience-choice-text strong {
+  font-size: 0.83rem;
+  color: var(--ink-primary);
+}
+
+.audience-choice-text span {
+  font-size: 0.72rem;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
+.audience-adult-emblem {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #1b1714;
+  color: #f4c152;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  flex-shrink: 0;
+}
+
+/* Smart Virtual Coach Prescription Box */
+.smart-coach-card {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+}
+
+.smart-coach-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.smart-coach-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-brass);
+}
+
+.smart-coach-prescription-tag {
+  font-size: 0.73rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-brass-soft);
+  color: var(--accent-brass);
+}
+
+.smart-coach-headline {
+  font-weight: 800;
+  font-size: 1rem;
+  color: var(--ink-primary);
+  margin-bottom: 4px;
+}
+
+.smart-coach-reason {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.progress-stats-row.four-cols {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.hero-streak-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 183, 3, 0.18);
+  color: #ffd166;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+/* Daily Quests + Sight-Reading Mini-Game Hub */
+.gamification-hub-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 32px;
+}
+
+.daily-quests-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.quest-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-shadow: var(--shadow-sm);
+}
+
+.quest-card.completed {
+  background: linear-gradient(180deg, var(--bg-surface) 0%, var(--hand-right-soft) 100%);
+  border-color: rgba(21, 147, 133, 0.35);
+}
+
+.quest-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quest-icon-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--accent-brass-soft);
+  color: var(--accent-brass);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.quest-card.completed .quest-icon-badge {
+  background: var(--hand-right);
+  color: #ffffff;
+}
+
+.quest-reward-tag {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent-brass);
+  background: var(--accent-brass-soft);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.quest-title {
+  font-size: 0.9rem;
+  color: var(--ink-primary);
+  margin-top: 2px;
+}
+
+.quest-desc {
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+.quest-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.quest-bar-track {
+  flex: 1;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-subtle);
+  overflow: hidden;
+}
+
+.quest-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--hand-right);
+  transition: width 260ms ease;
+}
+
+.quest-counter {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.minigame-banner-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.minigame-icon-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--accent-brass-soft);
+  color: var(--accent-brass);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Kids Island Badges & Level Header Summary Pills */
+.kids-island-avatar {
+  width: 50px;
+  height: 50px;
+  border-radius: 16px;
+  border: 2px solid;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.55rem;
+  flex-shrink: 0;
+}
+
+.level-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.level-crown-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-brass-soft);
+  color: var(--accent-brass);
+  white-space: nowrap;
+}
+
+.level-graduated-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--hand-right-soft);
+  color: var(--hand-right);
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.level-lock-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+/* 9-Stage Lesson Cards, Mastery Crown & Boss Exam Styling */
+.lesson-card.mastered-crown {
+  background: linear-gradient(180deg, var(--bg-surface) 0%, rgba(255, 183, 3, 0.08) 100%);
+  border-color: rgba(217, 155, 56, 0.45);
+}
+
+.lesson-card.boss-exam-card {
+  border-style: solid;
+  border-color: var(--border-strong);
+}
+
+.lesson-card.path-locked {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.lesson-card.path-locked:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.lesson-type-tag.exam {
+  background: rgba(217, 155, 56, 0.2);
+  color: #8f5708;
+  font-weight: 800;
+}
+
+.lesson-type-tag.rhythm {
+  background: var(--hand-left-soft);
+  color: var(--hand-left);
+}
+
+.crown-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: #fef0c7;
+  color: #965b00;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.lesson-mastery-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg-surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 0.71rem;
+  font-weight: 600;
+}
+
+/* 4-Check Level Graduation Readiness Gate */
+.level-readiness-gate {
+  margin-top: 18px;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.level-readiness-gate.graduated {
+  background: linear-gradient(180deg, var(--bg-canvas) 0%, var(--hand-right-soft) 100%);
+  border-color: rgba(21, 147, 133, 0.35);
+}
+
+.readiness-gate-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 0.88rem;
+}
+
+.readiness-overall-bar {
+  width: 160px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-subtle);
+  overflow: hidden;
+}
+
+.readiness-overall-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--hand-right);
+  transition: width 300ms ease;
+}
+
+.readiness-checks-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.readiness-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.readiness-check-item.ok {
+  border-color: rgba(21, 147, 133, 0.38);
+}
+
+.readiness-check-item strong {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--ink-primary);
+}
+
+.readiness-check-item span {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.check-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-surface-subtle);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.readiness-check-item.ok .check-dot {
+  background: var(--hand-right);
+  color: #ffffff;
+}
+
+/* ProfileView 12 Collectible Achievement Stickers / Badges */
+.achievements-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.achievement-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.achievement-tile.unlocked {
+  background: linear-gradient(180deg, var(--bg-surface) 0%, rgba(255, 183, 3, 0.1) 100%);
+  border-color: rgba(217, 155, 56, 0.45);
+}
+
+.achievement-tile.locked {
+  opacity: 0.68;
+}
+
+.achievement-icon-wrap {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg-surface-subtle);
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.achievement-tile.unlocked .achievement-icon-wrap {
+  background: #fef0c7;
+  color: #b46900;
+}
+
+.achievement-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.achievement-meta strong {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--ink-primary);
+}
+
+.achievement-meta span {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+  margin-top: 1px;
+}
+
+.achievement-progress {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.achievement-tile.unlocked .achievement-progress {
+  color: var(--hand-right);
+}
+
+/* NoteCatcherGame 45-Second Sight-Reading Reflex Modal */
+.minigame-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.minigame-scoreboard {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.minigame-stat {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 8px 10px;
+  text-align: center;
+}
+
+.minigame-stat-lbl {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--ink-muted);
+  margin-bottom: 2px;
+}
+
+.minigame-stage-card {
+  border-radius: 14px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  padding: 14px;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.minigame-stage-card.flash-hit {
+  background: rgba(29, 122, 90, 0.14);
+  border-color: var(--hand-right);
+}
+
+.minigame-stage-card.flash-wrong {
+  background: rgba(192, 57, 59, 0.12);
+  border-color: var(--feedback-danger);
+}
+
+.minigame-active-note-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.minigame-prompt-side {
+  min-width: 170px;
+  text-align: left;
+}
+
+.minigame-big-note {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin: 6px 0 2px;
+}
+
+.minigame-solfege {
+  font-size: 1.15rem;
+  color: var(--accent-brass);
+}
+
+/* Kids Rainbow Do-Re-Mi Solfege Pills on Acoustic Piano Keys */
+.kids-piano-bed {
+  border-top-color: #ffb703;
+}
+
+.kids-solfege-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: calc(100% - 5px);
+  max-width: 42px;
+  padding: 3px 2px;
+  border-radius: 7px;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-weight: 800;
+  font-size: 0.66rem;
+  line-height: 1.05;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+
+.kids-solfege-pill small {
+  font-family: var(--font-mono);
+  font-size: 0.54rem;
+  font-weight: 700;
+  opacity: 0.92;
+  margin-top: 1px;
+}
+
+/* Virtual Coach Mastery & Weak-Bar Summary Box in PianoStage */
+.coach-summary-box {
+  padding: 13px 15px;
+  border-radius: 13px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  margin-bottom: 14px;
+}
+
+.coach-summary-box.mastered {
+  background: linear-gradient(180deg, #fffdf6 0%, #fef0c7 100%);
+  border-color: rgba(217, 155, 56, 0.55);
+}
+
+.coach-summary-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.coach-summary-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--ink-primary);
+}
+
+.coach-attempt-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-subtle);
+  color: var(--ink-secondary);
+}
+
+.coach-summary-body {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.coach-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.coach-summary-actions:empty {
+  display: none;
+}
+
+/* Celebratory Confetti Burst inside Summary Modal */
+.celebration-confetti {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 70px;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.confetti-piece {
+  position: absolute;
+  top: 6px;
+  font-size: 1.15rem;
+  animation: confettiFloat 1.9s ease-in-out infinite alternate;
+}
+
+@keyframes confettiFloat {
+  from {
+    transform: translateY(0) rotate(-8deg) scale(0.95);
+    opacity: 0.9;
+  }
+  to {
+    transform: translateY(16px) rotate(12deg) scale(1.1);
+    opacity: 0.55;
+  }
+}
+
+@media (max-width: 960px) {
+  .daily-quests-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .readiness-checks-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .audience-cards-grid,
+  .achievements-grid,
+  .readiness-checks-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .progress-stats-row.four-cols,
+  .minigame-scoreboard {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .kids-solfege-pill {
+    font-size: 0.56rem;
+    padding: 2px 1px;
+  }
+
+  .kids-solfege-pill small {
+    display: none;
+  }
+}
+
+

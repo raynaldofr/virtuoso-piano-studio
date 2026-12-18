@@ -19,13 +19,25 @@ import {
   SUPER_ADMIN_EMAIL,
   normalizeUsernameKey,
 } from '../firebase/pinAuthService';
+import { AudienceMode } from '../types/music';
+import { MiloCatMascot } from './KidsMascot';
 
 interface AuthModalProps {
   open: boolean;
-  onLoginGoogle: () => Promise<void>;
-  onRegisterPin: (name: string, pin: string) => Promise<PinRequestOutcome>;
-  onLoginPin: (name: string, pin: string) => Promise<PinLoginOutcome>;
-  onLoginGuest: (nickname: string) => void;
+  audienceMode: AudienceMode;
+  onChangeAudienceMode: (mode: AudienceMode) => void;
+  onLoginGoogle: (preferredMode?: AudienceMode) => Promise<void>;
+  onRegisterPin: (
+    name: string,
+    pin: string,
+    preferredMode?: AudienceMode
+  ) => Promise<PinRequestOutcome>;
+  onLoginPin: (
+    name: string,
+    pin: string,
+    preferredMode?: AudienceMode
+  ) => Promise<PinLoginOutcome>;
+  onLoginGuest: (nickname: string, preferredMode?: AudienceMode) => void;
   onClose: () => void;
 }
 
@@ -34,6 +46,8 @@ type PinMode = 'login' | 'register';
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   open,
+  audienceMode,
+  onChangeAudienceMode,
   onLoginGoogle,
   onRegisterPin,
   onLoginPin,
@@ -42,6 +56,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<ModalTab>('pin');
   const [pinMode, setPinMode] = useState<PinMode>('login');
+  const [selectedAudience, setSelectedAudience] = useState<AudienceMode>(audienceMode);
 
   // Nama + PIN fields
   const [accountName, setAccountName] = useState('');
@@ -65,6 +80,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   if (!open) return null;
 
   const usernamePreview = normalizeUsernameKey(accountName);
+
+  const handleSelectAudience = (mode: AudienceMode) => {
+    setSelectedAudience(mode);
+    onChangeAudienceMode(mode);
+  };
 
   const handlePinInputChange = (val: string, setter: (v: string) => void) => {
     const digitsOnly = val.replace(/[^0-9]/g, '').slice(0, 6);
@@ -98,12 +118,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       setBusyPin(true);
       try {
-        const res = await onRegisterPin(accountName, pinCode);
+        const res = await onRegisterPin(accountName, pinCode, selectedAudience);
         if (res.ok) {
           setPinFeedback({
             tone: 'success',
             title: 'Pengajuan Akun Terkirim!',
-            message: `Akun "${res.displayName}" (@${res.usernameKey}) telah masuk ke antrean persetujuan Super Admin (${SUPER_ADMIN_EMAIL}). Setelah disetujui, Anda dapat langsung masuk menggunakan Nama & PIN ini.`,
+            message: `Akun "${res.displayName}" (@${res.usernameKey}) dengan tema ${
+              selectedAudience === 'kids' ? 'Anak-Anak Ceria' : 'Studio Dewasa'
+            } telah masuk ke antrean persetujuan Super Admin (${SUPER_ADMIN_EMAIL}). Setelah disetujui, langsung masuk pakai Nama & PIN ini.`,
           });
           setPinConfirm('');
           setPinMode('login');
@@ -123,7 +145,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     // Login mode
     setBusyPin(true);
     try {
-      const res = await onLoginPin(accountName, pinCode);
+      const res = await onLoginPin(accountName, pinCode, selectedAudience);
       if (res.ok) {
         setFailedAttempts(0);
         setPinCode('');
@@ -159,7 +181,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleGoogle = async () => {
     setBusyGoogle(true);
     try {
-      await onLoginGoogle();
+      await onLoginGoogle(selectedAudience);
       onClose();
     } finally {
       setBusyGoogle(false);
@@ -168,7 +190,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const handleGuestSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onLoginGuest(guestName.trim() || 'Tamu Pianis');
+    onLoginGuest(guestName.trim() || 'Tamu Pianis', selectedAudience);
     onClose();
   };
 
@@ -179,12 +201,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="modal-card" style={{ maxWidth: 490 }}>
+      <div className="modal-card" style={{ maxWidth: 520 }}>
         <div className="modal-header">
           <div>
-            <div className="hero-kicker">Pilih Cara Masuk</div>
+            <div className="hero-kicker">Pilih Usia & Cara Masuk</div>
             <h2 id="auth-modal-title" className="modal-title" style={{ marginTop: 4 }}>
-              Masuk ke Virtuoso Piano
+              {selectedAudience === 'kids'
+                ? 'Ayo Mulai Petualangan Piano!'
+                : 'Masuk ke Virtuoso Piano'}
             </h2>
           </div>
           <button
@@ -195,6 +219,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           >
             <X size={18} />
           </button>
+        </div>
+
+        {/* Age / Audience Mode Picker (Saved per user account!) */}
+        <div className="audience-picker-section">
+          <div className="audience-picker-label">
+            1. Pilih Kategori Usia & Tampilan untuk Akun Ini:
+          </div>
+          <div className="audience-cards-grid" role="radiogroup" aria-label="Kategori usia pemain">
+            <button
+              type="button"
+              id="auth-audience-kids-btn"
+              role="radio"
+              aria-checked={selectedAudience === 'kids'}
+              className={`audience-choice-card kids ${selectedAudience === 'kids' ? 'selected' : ''}`}
+              onClick={() => handleSelectAudience('kids')}
+            >
+              <MiloCatMascot mood={selectedAudience === 'kids' ? 'cheer' : 'happy'} size={42} />
+              <div className="audience-choice-text">
+                <strong>Anak-Anak (4–12 Thn)</strong>
+                <span>Warna Pelangi Do-Re-Mi, Pulau Petualangan & Maskot Milo</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              id="auth-audience-adult-btn"
+              role="radio"
+              aria-checked={selectedAudience === 'adult'}
+              className={`audience-choice-card adult ${selectedAudience === 'adult' ? 'selected' : ''}`}
+              onClick={() => handleSelectAudience('adult')}
+            >
+              <span className="audience-adult-emblem" aria-hidden="true">
+                🎼
+              </span>
+              <div className="audience-choice-text">
+                <strong>Remaja & Dewasa</strong>
+                <span>Studio Konser Elegan, Evaluasi Memori Jari & Repertoar</span>
+              </div>
+            </button>
+          </div>
         </div>
 
         {/* 3-Tab Auth Mode Switcher */}

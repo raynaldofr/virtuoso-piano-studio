@@ -1,4 +1,5 @@
-import { CurriculumLevel, Hand, Lesson, LessonStep, NoteSpec } from '../types/music';
+import { CurriculumLevel, Hand, Lesson, LessonPhase, LessonStep, NoteSpec } from '../types/music';
+import { EXPANDED_LESSONS } from './expandedLessons';
 import { FREE_PLAY_SONGS } from './freePlaySongs';
 
 export { FREE_PLAY_SONGS };
@@ -44,66 +45,78 @@ export const CURRICULUM_LEVELS: CurriculumLevel[] = [
   {
     levelNumber: 1,
     title: 'Fondasi & Middle C',
-    subtitle: 'Mulai dari nol — posisi tangan kanan, not dasar, & lagu pertama',
+    kidsIslandTitle: 'Pulau 1 · Taman Kucing Nada (Do–Re–Mi)',
+    kidsMascotId: 'cat',
+    subtitle: '9 tahap mendalam — posisi tangan kanan, ketukan ritme, & 6 lagu seru pertama',
     badgeLabel: 'Level 1 · Pemula',
     description:
-      'Kenali letak Middle C (C4), latih kelenturan 5 jari tangan kanan (C–G), baca not balok dasar, dan langsung mainkan lagu pertama Anda.',
-    skillsGained: ['Posisi Middle C (C4)', 'Penomoran Jari 1–5', 'Ritme Dasar 4/4', 'Lagu Pertama'],
+      'Kenali letak Middle C (C4), bangun memori otot 5 jari tangan kanan (C4–G4), latih ketukan 1–2–4 ketuk secara berulang, dan kuasai 6 lagu pemula sebelum menaklukkan Ujian Naik Level 1.',
+    skillsGained: ['Posisi Middle C (C4)', 'Penomoran Jari 1–5', 'Ritme 1–2–4 Ketuk', '6 Lagu Seru Pemula'],
     unlockRequirementText: 'Terbuka untuk semua pengguna baru',
   },
   {
     levelNumber: 2,
     title: 'Ekspansi Melodi & Tangga Nada',
-    subtitle: 'Jangkauan 1 oktaf, teknik thumb-under, & lagu populer',
+    kidsIslandTitle: 'Pulau 2 · Bukit Kelinci Melodi (1 Oktaf)',
+    kidsMascotId: 'bunny',
+    subtitle: '9 tahap mendalam — lompatan interval, teknik thumb-under 1 oktaf, & lagu Nusantara',
     badgeLabel: 'Level 2 · Dasar',
     description:
-      'Perluas jangkauan tangan kanan hingga satu oktaf penuh (C4–C5), kuasai perpindahan ibu jari, dan mainkan melodi klasik hingga lagu Nusantara.',
-    skillsGained: ['Tangga Nada C Mayor', 'Teknik Thumb-Under', 'Lompatan Interval', 'Lagu Populer & Nusantara'],
-    unlockRequirementText: 'Selesaikan minimal 2 pelajaran di Level 1',
+      'Perluas jangkauan tangan kanan hingga satu oktaf penuh (G3–C5), kuasai teknik selip ibu jari (Thumb-Under), dan mainkan Ode to Joy, Cicak di Dinding, Bintang Kecil, hingga Ujian Ibu Kita Kartini.',
+    skillsGained: ['Tangga Nada C Mayor', 'Teknik Thumb-Under', 'Lompatan Interval', 'Lagu Nusantara & Dunia'],
+    unlockRequirementText: 'Lulus Evaluasi Kemahiran Level 1 (7/9 materi, 4 Mahkota Mahir, 16★, & Ujian Level 1)',
   },
   {
     levelNumber: 3,
     title: 'Tangan Kiri & Akor Pop',
-    subtitle: 'Kunci Bass (Bass Clef) & deteksi akor 3 nada secara langsung',
+    kidsIslandTitle: 'Pulau 3 · Teluk Lumba-Lumba Harmoni',
+    kidsMascotId: 'dolphin',
+    subtitle: '9 tahap mendalam — Kunci Bass, warna Mayor vs Minor, akor 3 nada, & duet 2 tangan awal',
     badgeLabel: 'Level 3 · Harmoni',
     description:
-      'Pelajari kunci Bass di tangan kiri dan kuasai progresi 4 akor pop (C–G–Am–F) yang menjadi fondasi ratusan lagu modern dunia.',
-    skillsGained: ['Membaca Bass Clef', 'Akor C, F, G, Am', 'Progresi Pop 4 Akor', 'Deteksi Akor Polyphonic'],
-    unlockRequirementText: 'Selesaikan minimal 2 pelajaran di Level 2',
+      'Latih kemandirian Tangan Kiri di Bass Clef (C3–G3), bunyikan 2–3 nada serempak, rasakan bedanya akor Mayor & Minor, mainkan Pelangi-Pelangi dan Progresi Pop 4 Akor hingga Ujian Happy Birthday.',
+    skillsGained: ['Membaca Bass Clef', 'Akor Mayor & Minor', 'Progresi Pop 4 Akor', 'Transisi 2 Tangan'],
+    unlockRequirementText: 'Lulus Evaluasi Kemahiran Level 2 (7/9 materi, 4 Mahkota Mahir, 16★, & Ujian Level 2)',
   },
   {
     levelNumber: 4,
     title: 'Koordinasi Dua Tangan',
-    subtitle: 'Memadukan melodi tangan kanan dan bass tangan kiri bersamaan',
+    kidsIslandTitle: 'Pulau 4 · Hutan Panda Dua Tangan',
+    kidsMascotId: 'panda',
+    subtitle: '9 tahap mendalam — gerak paralel 10 jari, Alberti Bass Mozart, Waltz 3/4, & Can-Can',
     badgeLabel: 'Level 4 · Menengah',
     description:
-      'Latih independensi kedua tangan dari pola bergantian hingga bermain serempak dalam aransemen penuh Ode to Joy dan Minuet in G.',
-    skillsGained: ['Grand Staff (Treble + Bass)', 'Sinkronisasi Dua Tangan', 'Birama 3/4 Waltz', 'Kontrol Dinamika'],
-    unlockRequirementText: 'Selesaikan minimal 2 pelajaran di Level 3',
+      'Padukan melodi tangan kanan dan iringan tangan kiri secara utuh: dari Alberti Bass, Kasih Ibu, Ode to Joy 2 Tangan, Can-Can yang lincah, Scarborough Fair, hingga Ujian Minuet in G Bach.',
+    skillsGained: ['Grand Staff 10 Jari', 'Alberti Bass Klasik', 'Birama 3/4 Waltz', 'Kontrol Tempo Lincah'],
+    unlockRequirementText: 'Lulus Evaluasi Kemahiran Level 3 (7/9 materi, 4 Mahkota Mahir, 16★, & Ujian Level 3)',
   },
   {
     levelNumber: 5,
-    title: 'Repertoar Klasik & Populer',
-    subtitle: 'Mainkan karya ikonik: Canon in D, Für Elise, & Moonlight Sonata',
+    title: 'Repertoar Klasik & Arpeggio',
+    kidsIslandTitle: 'Pulau 5 · Istana Burung Hantu Klasik',
+    kidsMascotId: 'owl',
+    subtitle: '9 tahap mendalam — tuts hitam kromatis, arpeggio 1-5-8, Tanah Airku, Canon in D & Für Elise',
     badgeLabel: 'Level 5 · Lanjutan',
     description:
-      'Masuk ke repertoar lagu-lagu piano terfavorit sepanjang masa dengan tanda kromatis (tuts hitam), pola arpeggio mengalir, dan ekspresi musikal.',
-    skillsGained: ['Tuts Hitam & Kromatis', 'Pola Arpeggio Kiri', 'Frase Ekspresif', 'Lagu Klasik Lengkap'],
-    unlockRequirementText: 'Selesaikan minimal 2 pelajaran di Level 4',
+      'Kuasai tuts hitam (F♯, C♯, G♯), pola ombak arpeggio sinematik 1–5–8, serta mahakarya Greensleeves, Tanah Airku, Brahms Lullaby, Canon in D, Moonlight Sonata, dan Ujian Für Elise.',
+    skillsGained: ['Tuts Hitam & Tangga Nada G/D', 'Arpeggio 1–5–8 Sinematik', 'Frase Cantabile', 'Masterpiece Klasik'],
+    unlockRequirementText: 'Lulus Evaluasi Kemahiran Level 4 (7/9 materi, 4 Mahkota Mahir, 16★, & Ujian Level 4)',
   },
   {
     levelNumber: 6,
     title: 'Virtuoso & Harmoni Modern',
-    subtitle: 'Masterpiece Bach, arpeggio kontemporer, & akor Jazz 7th',
+    kidsIslandTitle: 'Pulau 6 · Angkasa Naga Virtuoso',
+    kidsMascotId: 'dragon',
+    subtitle: '9 tahap puncak — Hanon, kromatis, Ragtime Joplin, Mozart, Chopin, Bach, & Jazz 7th',
     badgeLabel: 'Level 6 · Mahir',
     description:
-      'Sempurnakan teknik piano Anda dengan Prelude in C Major karya J.S. Bach, pola arpeggio modern, dan voicing jazz Cmaj7–Am7–Dm7–G7.',
-    skillsGained: ['Broken Chord Bach', 'Arpeggio Modern', 'Jazz 7th Voicings', 'Kemandirian Virtuoso'],
-    unlockRequirementText: 'Selesaikan minimal 2 pelajaran di Level 5',
+      'Puncak penguasaan piano: kelincahan 10 jari Hanon, skala kromatis, The Entertainer Ragtime, Turkish March Mozart, Nocturne Chopin, Sakura Fantasy, Bach Prelude, dan Ujian Master Jazz 7th.',
+    skillsGained: ['Stamina Hanon & Kromatis', 'Ragtime & Klasik Virtuoso', 'Broken Chord Bach', 'Jazz 7th & 9th Voicings'],
+    unlockRequirementText: 'Lulus Evaluasi Kemahiran Level 5 (7/9 materi, 4 Mahkota Mahir, 16★, & Ujian Level 5)',
   },
 ];
 
-export const LESSONS: Lesson[] = [
+const CORE_LESSONS: Lesson[] = [
   // =========================================================================
   // LEVEL 1: FONDASI & MIDDLE C
   // =========================================================================
@@ -1262,6 +1275,158 @@ export const LESSONS: Lesson[] = [
     ]),
   },
 ];
+
+const CORE_LESSON_META: Record<
+  string,
+  {
+    orderInLevel: number;
+    phase: LessonPhase;
+    isBossExam?: boolean;
+    kidsTitle: string;
+  }
+> = {
+  // Level 1 (9 stages)
+  'l1-middle-c': {
+    orderInLevel: 1,
+    phase: 'technique',
+    kidsTitle: 'Misi Pertama: Ketemu Nada Do–Re–Mi (C–D–E)',
+  },
+  'l1-five-finger': {
+    orderInLevel: 4,
+    phase: 'technique',
+    kidsTitle: 'Senam 5 Jari Kanan (Do sampai Sol)',
+  },
+  'l1-mary-lamb': {
+    orderInLevel: 6,
+    phase: 'song',
+    kidsTitle: 'Domba Kecil Mary (Mary Had a Little Lamb) 🐑',
+  },
+  'l1-twinkle': {
+    orderInLevel: 9,
+    phase: 'exam',
+    isBossExam: true,
+    kidsTitle: '🏆 Ujian Pulau 1: Twinkle Twinkle Little Star',
+  },
+
+  // Level 2 (9 stages)
+  'l2-ode-to-joy': {
+    orderInLevel: 3,
+    phase: 'song',
+    kidsTitle: 'Simfoni Gembira Beethoven (Ode to Joy)',
+  },
+  'l2-c-major-scale': {
+    orderInLevel: 4,
+    phase: 'technique',
+    kidsTitle: 'Jurus Terowongan Ibu Jari (Tangga Nada C)',
+  },
+  'l2-jingle-bells': {
+    orderInLevel: 8,
+    phase: 'song',
+    kidsTitle: 'Lonceng Kereta Salju (Jingle Bells) 🔔',
+  },
+  'l2-kartini': {
+    orderInLevel: 9,
+    phase: 'exam',
+    isBossExam: true,
+    kidsTitle: '🏆 Ujian Pulau 2: Ibu Kita Kartini',
+  },
+
+  // Level 3 (9 stages)
+  'l3-bass-clef': {
+    orderInLevel: 1,
+    phase: 'technique',
+    kidsTitle: 'Misi Tangan Kiri: Kunci Bass C3–G3',
+  },
+  'l3-three-chords': {
+    orderInLevel: 4,
+    phase: 'technique',
+    kidsTitle: 'Kekuatan 3 Akor Ajaib: C, F, dan G!',
+  },
+  'l3-pop-progression': {
+    orderInLevel: 8,
+    phase: 'song',
+    kidsTitle: 'Jurus 4 Akor Bintang Pop (C–G–Am–F)',
+  },
+  'l3-happy-birthday': {
+    orderInLevel: 9,
+    phase: 'exam',
+    isBossExam: true,
+    kidsTitle: '🏆 Ujian Pulau 3: Selamat Ulang Tahun (2 Tangan) 🎂',
+  },
+
+  // Level 4 (9 stages)
+  'l4-alternating-hands': {
+    orderInLevel: 1,
+    phase: 'technique',
+    kidsTitle: 'Estafet Tangan Kiri & Kanan',
+  },
+  'l4-ode-two-hands': {
+    orderInLevel: 6,
+    phase: 'song',
+    kidsTitle: 'Konser Beethoven 2 Tangan (Ode to Joy)',
+  },
+  'l4-minuet-g': {
+    orderInLevel: 9,
+    phase: 'exam',
+    isBossExam: true,
+    kidsTitle: '🏆 Ujian Pulau 4: Tarian Istana Minuet in G',
+  },
+
+  // Level 5 (9 stages)
+  'l5-canon-in-d': {
+    orderInLevel: 7,
+    phase: 'song',
+    kidsTitle: 'Harmoni Abadi Canon in D ✨',
+  },
+  'l5-moonlight': {
+    orderInLevel: 8,
+    phase: 'song',
+    kidsTitle: 'Cahaya Rembulan Beethoven (Moonlight Sonata)',
+  },
+  'l5-fur-elise': {
+    orderInLevel: 9,
+    phase: 'exam',
+    isBossExam: true,
+    kidsTitle: '🏆 Ujian Pulau 5: Für Elise (Beethoven)',
+  },
+
+  // Level 6 (9 stages)
+  'l6-bach-prelude': {
+    orderInLevel: 7,
+    phase: 'song',
+    kidsTitle: 'Air Terjun Kristal J.S. Bach (Prelude in C)',
+  },
+  'l6-river-theme': {
+    orderInLevel: 8,
+    phase: 'song',
+    kidsTitle: 'Aliran Sungai Sinematik (River Serenade)',
+  },
+  'l6-jazz-ballad': {
+    orderInLevel: 9,
+    phase: 'exam',
+    isBossExam: true,
+    kidsTitle: '🏆 Ujian Grand Master: Jazz Lounge Virtuoso',
+  },
+};
+
+export const LESSONS: Lesson[] = [
+  ...CORE_LESSONS.map((lesson): Lesson => {
+    const meta = CORE_LESSON_META[lesson.id];
+    if (!meta) return lesson;
+    return {
+      ...lesson,
+      orderInLevel: meta.orderInLevel,
+      phase: meta.phase,
+      isBossExam: meta.isBossExam,
+      kidsTitle: meta.kidsTitle,
+    };
+  }),
+  ...EXPANDED_LESSONS,
+].sort((a, b) =>
+  a.levelNumber !== b.levelNumber
+    ? a.levelNumber - b.levelNumber
+    : a.orderInLevel - b.orderInLevel
+);
 
 export const ALL_PLAYABLE_LESSONS: Lesson[] = [...LESSONS, ...FREE_PLAY_SONGS];
 

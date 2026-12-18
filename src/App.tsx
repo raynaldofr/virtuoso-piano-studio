@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { AppTab, Lesson } from './types/music';
 import { ALL_PLAYABLE_LESSONS } from './data/curriculum';
+import { isLessonUnlockedInPath } from './data/masterySystem';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { getStandaloneBrowserUrl } from './firebase/firebase';
 import { TopNav } from './components/TopNav';
-import { CurriculumView } from './components/CurriculumView';
+import { CurriculumView, StartLessonLaunchOptions } from './components/CurriculumView';
 import { SongsLibraryView } from './components/SongsLibraryView';
 import { FreePlayStudio } from './components/FreePlayStudio';
 import { ProfileView } from './components/ProfileView';
@@ -16,6 +17,7 @@ import { CalibrationModal } from './components/CalibrationModal';
 import { FirebaseSetupModal } from './components/FirebaseSetupModal';
 import { PwaInstallModal } from './components/PwaInstallModal';
 import { AuthModal } from './components/AuthModal';
+import { NoteCatcherGame } from './components/NoteCatcherGame';
 
 const AppShell: React.FC = () => {
   const {
@@ -28,6 +30,8 @@ const AppShell: React.FC = () => {
     adminPinAccounts,
     isGuest,
     guestName,
+    audienceMode,
+    setAudienceMode,
     profile,
     progressMap,
     sessions,
@@ -57,6 +61,8 @@ const AppShell: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<AppTab>('journey');
   const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
+  const [launchOpts, setLaunchOpts] = useState<StartLessonLaunchOptions | undefined>(undefined);
+  const [miniGameOpen, setMiniGameOpen] = useState<boolean>(false);
   const [calibrationOpen, setCalibrationOpen] = useState<boolean>(false);
   const [installOpen, setInstallOpen] = useState<boolean>(false);
 
@@ -71,8 +77,10 @@ const AppShell: React.FC = () => {
     if (!activeLesson) return null;
     const idx = ALL_PLAYABLE_LESSONS.findIndex((l) => l.id === activeLesson.id);
     if (idx === -1 || idx + 1 >= ALL_PLAYABLE_LESSONS.length) return null;
-    return ALL_PLAYABLE_LESSONS[idx + 1];
-  }, [activeLesson]);
+    const candidate = ALL_PLAYABLE_LESSONS[idx + 1];
+    const access = isLessonUnlockedInPath(candidate, progressMap, unlockedLevel, freeAccessMode);
+    return access.unlocked ? candidate : null;
+  }, [activeLesson, freeAccessMode, progressMap, unlockedLevel]);
 
   const handleSelectTab = (tab: AppTab) => {
     if (tab === 'admin' && !isSuperAdmin) return;
@@ -80,12 +88,21 @@ const AppShell: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
+  const handleStartLesson = (lesson: Lesson, opts?: StartLessonLaunchOptions) => {
+    setLaunchOpts(opts);
+    setActiveLesson(lesson);
+  };
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={audienceMode}>
       {!activeLesson && (
         <TopNav
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
+          audienceMode={audienceMode}
+          onToggleAudienceMode={() =>
+            setAudienceMode(audienceMode === 'kids' ? 'adult' : 'kids')
+          }
           user={user}
           isPinUser={isPinUser}
           isSuperAdmin={isSuperAdmin}
@@ -131,23 +148,28 @@ const AppShell: React.FC = () => {
 
           {activeTab === 'journey' && (
             <CurriculumView
+              audienceMode={audienceMode}
+              onChangeAudienceMode={setAudienceMode}
               profile={profile}
               progressMap={progressMap}
+              sessions={sessions}
               unlockedLevel={unlockedLevel}
               freeAccessMode={freeAccessMode}
               onToggleFreeAccess={() => void setPreference({ freeAccessMode: !freeAccessMode })}
-              onStartLesson={(lesson) => setActiveLesson(lesson)}
+              onStartLesson={handleStartLesson}
               onOpenCalibration={() => setCalibrationOpen(true)}
               onOpenStudio={() => handleSelectTab('studio')}
+              onOpenMiniGame={() => setMiniGameOpen(true)}
             />
           )}
 
           {activeTab === 'songs' && (
             <SongsLibraryView
+              audienceMode={audienceMode}
               progressMap={progressMap}
               unlockedLevel={unlockedLevel}
               freeAccessMode={freeAccessMode}
-              onStartLesson={(lesson) => setActiveLesson(lesson)}
+              onStartLesson={(lesson) => handleStartLesson(lesson)}
             />
           )}
 
@@ -156,12 +178,15 @@ const AppShell: React.FC = () => {
               micSensitivity={micSensitivity}
               progressMap={progressMap}
               onOpenCalibration={() => setCalibrationOpen(true)}
-              onStartSong={(lesson) => setActiveLesson(lesson)}
+              onStartSong={(lesson) => handleStartLesson(lesson)}
             />
           )}
 
           {activeTab === 'profile' && (
             <ProfileView
+              audienceMode={audienceMode}
+              onChangeAudienceMode={setAudienceMode}
+              unlockedLevel={unlockedLevel}
               user={user}
               pinSession={pinSession}
               isPinUser={isPinUser}
@@ -194,6 +219,10 @@ const AppShell: React.FC = () => {
       {activeLesson && (
         <PianoStage
           lesson={activeLesson}
+          audienceMode={audienceMode}
+          previousProgress={progressMap[activeLesson.id]}
+          initialTempoPercent={launchOpts?.suggestedTempo}
+          initialPracticeMode={launchOpts?.suggestedMode}
           initialViewMode={preferredViewMode}
           initialInputMode={preferredInputMode}
           micSensitivity={micSensitivity}
@@ -202,10 +231,16 @@ const AppShell: React.FC = () => {
           isSignedIn={Boolean(user || isPinUser)}
           isGuest={isGuest}
           firebaseReady={firebaseReady}
-          onExit={() => setActiveLesson(null)}
+          onExit={() => {
+            setActiveLesson(null);
+            setLaunchOpts(undefined);
+          }}
           onCompleteSession={recordCompletedSession}
           onNextLesson={() => {
-            if (nextLesson) setActiveLesson(nextLesson);
+            if (nextLesson) {
+              setLaunchOpts(undefined);
+              setActiveLesson(nextLesson);
+            }
           }}
           onOpenCalibration={() => setCalibrationOpen(true)}
           onChangeViewPreference={(m) => void setPreference({ preferredViewMode: m })}
@@ -219,13 +254,24 @@ const AppShell: React.FC = () => {
       {/* Modals */}
       <AuthModal
         open={authModalOpen}
-        onLoginGoogle={async () => {
-          await loginWithGoogle();
+        audienceMode={audienceMode}
+        onChangeAudienceMode={setAudienceMode}
+        onLoginGoogle={async (preferredMode) => {
+          await loginWithGoogle(preferredMode);
         }}
         onRegisterPin={registerPinAccount}
         onLoginPin={loginWithPin}
-        onLoginGuest={(name) => loginAsGuest(name)}
+        onLoginGuest={(name, preferredMode) => loginAsGuest(name, preferredMode)}
         onClose={() => setAuthModalOpen(false)}
+      />
+
+      <NoteCatcherGame
+        open={miniGameOpen}
+        audienceMode={audienceMode}
+        unlockedLevel={unlockedLevel}
+        preferredInputMode={preferredInputMode}
+        micSensitivity={micSensitivity}
+        onClose={() => setMiniGameOpen(false)}
       />
 
       <CalibrationModal
