@@ -5,6 +5,8 @@ export type InputMode = 'mic' | 'midi' | 'touch';
 export type PracticeMode = 'wait' | 'rhythm';
 export type AppTab = 'journey' | 'songs' | 'studio' | 'profile' | 'admin';
 export type PinAccountStatus = 'pending' | 'approved' | 'declined';
+export type AudienceMode = 'kids' | 'adult';
+export type LessonPhase = 'technique' | 'rhythm' | 'song' | 'exam';
 
 export interface NoteSpec {
   /** Standard MIDI note number (Middle C = C4 = 60) */
@@ -34,6 +36,12 @@ export interface Lesson {
   levelNumber: number;
   orderInLevel: number;
   isSong: boolean;
+  /** Structured pedagogical stage within the level */
+  phase?: LessonPhase;
+  /** Final graduation exam / Boss Stage for the level */
+  isBossExam?: boolean;
+  /** Optional playful title shown when Kids Mode is active */
+  kidsTitle?: string;
   /** True for unlocked Free-Play Repertoire (Anime, Ghibli, Taylor Swift, Indie Pop) */
   isFreePlaySong?: boolean;
   /** Optional style tag for Free-Play filtering (e.g. 'Ghibli', 'Pop', 'Anime', 'Ballad') */
@@ -61,6 +69,8 @@ export interface Lesson {
 export interface CurriculumLevel {
   levelNumber: number;
   title: string;
+  kidsIslandTitle?: string;
+  kidsMascotId?: 'cat' | 'bunny' | 'dolphin' | 'panda' | 'owl' | 'dragon';
   subtitle: string;
   badgeLabel: string;
   description: string;
@@ -158,6 +168,8 @@ export interface SessionSummary {
   goodCount: number;
   missCount: number;
   tempoPercent: number;
+  practiceMode?: PracticeMode;
+  weakBars?: [number, number] | null;
   inputMode: InputMode;
   durationSec: number;
   xpEarned: number;

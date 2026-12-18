@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Lesson } from '../types/music';
+import { AudienceMode, Lesson } from '../types/music';
 import { buildKeyboardLayout, midiToNoteName } from '../audio/noteUtils';
 import { StepStatus } from './ScrollingGrandStaff';
+import { KIDS_PITCH_PALETTE } from './PianoKeyboard';
 
 interface FallingNotesCanvasProps {
   lesson: Lesson;
@@ -13,11 +14,12 @@ interface FallingNotesCanvasProps {
   detectedMidis: number[];
   showNoteNames: boolean;
   handFilter: 'both' | 'right' | 'left';
+  audienceMode?: AudienceMode;
 }
 
 /**
  * Pixel-aligned 60fps Synthesia-style Falling Notes Waterfall.
- * Every falling note bar aligns directly above its exact white or black key on PianoKeyboard.
+ * Supports both Adult Conservatory Ebony theme and Kids Rainbow Do-Re-Mi Starry theme.
  */
 export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
   lesson,
@@ -29,7 +31,9 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
   detectedMidis,
   showNoteNames,
   handFilter,
+  audienceMode = 'adult',
 }) => {
+  const isKids = audienceMode === 'kids';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const layout = useMemo(() => buildKeyboardLayout(minMidi, maxMidi), [minMidi, maxMidi]);
 
@@ -52,10 +56,15 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Velvet concert-ebony stage backdrop
+    // Stage backdrop: Starry midnight ocean in Kids Mode, velvet concert-ebony in Adult Mode
     const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-    bgGrad.addColorStop(0, '#14110f');
-    bgGrad.addColorStop(1, '#1e1a16');
+    if (isKids) {
+      bgGrad.addColorStop(0, '#132238');
+      bgGrad.addColorStop(1, '#1d3454');
+    } else {
+      bgGrad.addColorStop(0, '#14110f');
+      bgGrad.addColorStop(1, '#1e1a16');
+    }
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
@@ -64,10 +73,12 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
       const x = k.left * width;
       const w = k.width * width;
       if (k.isBlack) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+        ctx.fillStyle = isKids ? 'rgba(9, 17, 30, 0.25)' : 'rgba(0, 0, 0, 0.22)';
         ctx.fillRect(x, 0, w, height);
       } else if (k.midi % 12 === 0) {
-        ctx.strokeStyle = 'rgba(250, 247, 240, 0.08)';
+        ctx.strokeStyle = isKids
+          ? 'rgba(255, 232, 163, 0.14)'
+          : 'rgba(250, 247, 240, 0.08)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(x, 0);
@@ -83,7 +94,7 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
       const x = geom.left * width;
       const w = geom.width * width;
       const colGrad = ctx.createLinearGradient(0, height, 0, height * 0.35);
-      colGrad.addColorStop(0, 'rgba(217, 155, 56, 0.34)');
+      colGrad.addColorStop(0, isKids ? 'rgba(255, 198, 58, 0.42)' : 'rgba(217, 155, 56, 0.34)');
       colGrad.addColorStop(1, 'rgba(217, 155, 56, 0)');
       ctx.fillStyle = colGrad;
       ctx.fillRect(x, height * 0.35, w, height * 0.65);
@@ -102,7 +113,7 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
       if (y < 0 || y > height) continue;
       const isBarStart = b % beatsPerBar === 0;
       ctx.strokeStyle = isBarStart
-        ? 'rgba(250, 247, 240, 0.14)'
+        ? 'rgba(250, 247, 240, 0.15)'
         : 'rgba(250, 247, 240, 0.05)';
       ctx.lineWidth = isBarStart ? 1.2 : 1;
       ctx.beginPath();
@@ -111,7 +122,6 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
       ctx.stroke();
     }
 
-    // Draw falling note bars
     const drawRoundedRect = (
       x: number,
       y: number,
@@ -149,16 +159,27 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
         const x = geom.left * width + pad;
         const w = Math.max(8, geom.width * width - pad * 2);
 
-        let fillTop = note.hand === 'right' ? '#2ca87e' : '#4686c2';
-        let fillBot = note.hand === 'right' ? '#1a6c50' : '#25537f';
+        const pc = ((note.midi % 12) + 12) % 12;
+        const kidsTone = KIDS_PITCH_PALETTE[pc];
+
+        let fillTop = isKids
+          ? kidsTone.color
+          : note.hand === 'right'
+            ? '#2ca87e'
+            : '#4686c2';
+        let fillBot = isKids
+          ? kidsTone.dark
+          : note.hand === 'right'
+            ? '#1a6c50'
+            : '#25537f';
 
         if (status === 'hit') {
-          fillTop = '#3fd19f';
+          fillTop = isKids ? '#4CE0B3' : '#3fd19f';
           fillBot = '#1d7a5a';
         } else if (status === 'miss') {
           fillTop = '#d95759';
           fillBot = '#96282a';
-        } else if (isActive) {
+        } else if (isActive && !isKids) {
           fillTop = '#e8b352';
           fillBot = '#b87b22';
         }
@@ -172,24 +193,26 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
         noteGrad.addColorStop(0, fillTop);
         noteGrad.addColorStop(1, fillBot);
 
-        drawRoundedRect(x, topY, w, barH, 6);
+        drawRoundedRect(x, topY, w, barH, isKids ? 9 : 6);
         ctx.fillStyle = noteGrad;
         ctx.fill();
 
-        // Crisp subtle bevel on active or target notes
         ctx.strokeStyle = isActive
-          ? 'rgba(255, 245, 220, 0.85)'
-          : 'rgba(255, 255, 255, 0.16)';
-        ctx.lineWidth = isActive ? 1.8 : 1;
+          ? '#FFF3C4'
+          : isKids
+            ? 'rgba(255, 255, 255, 0.34)'
+            : 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = isActive ? 2.4 : 1;
         ctx.stroke();
 
-        // Show BOTH crisp finger circle badge (1-5) AND note name inside falling bar
+        // Show BOTH crisp finger circle badge (1-5) AND note/solfege label inside falling bar
         if (barH >= 20 && w >= 16 && !isMutedHand) {
           ctx.textAlign = 'center';
+          const displayNote = isKids ? kidsTone.solfege : midiToNoteName(note.midi);
+
           if (note.finger && barH >= 34 && w >= 22) {
-            // Finger pill circle at bottom edge + note name above it
             const cy = bottomY - 11;
-            ctx.fillStyle = 'rgba(20, 17, 15, 0.55)';
+            ctx.fillStyle = 'rgba(15, 17, 22, 0.6)';
             ctx.beginPath();
             ctx.arc(x + w / 2, cy, 7.5, 0, Math.PI * 2);
             ctx.fill();
@@ -197,21 +220,21 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
             ctx.font = '700 9.5px "JetBrains Mono", monospace';
             ctx.fillText(String(note.finger), x + w / 2, cy + 3.2);
 
-            if (showNoteNames) {
+            if (showNoteNames || isKids) {
               ctx.font = '700 9px "JetBrains Mono", monospace';
-              ctx.fillStyle = 'rgba(255, 253, 249, 0.92)';
-              ctx.fillText(midiToNoteName(note.midi), x + w / 2, cy - 12);
+              ctx.fillStyle = '#ffffff';
+              ctx.fillText(displayNote, x + w / 2, cy - 12);
             }
           } else {
             ctx.fillStyle = '#fffdf9';
             ctx.font = '700 10px "JetBrains Mono", monospace';
             const text =
-              note.finger && !showNoteNames
+              note.finger && !showNoteNames && !isKids
                 ? String(note.finger)
-                : showNoteNames && note.finger && w >= 30
-                  ? `${midiToNoteName(note.midi)}·${note.finger}`
-                  : showNoteNames
-                    ? midiToNoteName(note.midi)
+                : (showNoteNames || isKids) && note.finger && w >= 30
+                  ? `${displayNote}·${note.finger}`
+                  : showNoteNames || isKids
+                    ? displayNote
                     : note.finger
                       ? String(note.finger)
                       : '';
@@ -226,7 +249,7 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
     });
 
     // Strike rail accent just above keyboard felt
-    ctx.fillStyle = 'rgba(217, 155, 56, 0.35)';
+    ctx.fillStyle = isKids ? 'rgba(255, 198, 58, 0.55)' : 'rgba(217, 155, 56, 0.35)';
     ctx.fillRect(0, height - 2, width, 2);
 
     ctx.restore();
@@ -239,6 +262,7 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
     detectedMidis,
     showNoteNames,
     handFilter,
+    isKids,
   ]);
 
   return <canvas ref={canvasRef} className="stage-canvas" aria-label="Falling notes piano roll" />;

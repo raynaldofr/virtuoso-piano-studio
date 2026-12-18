@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { User, onAuthStateChanged } from 'firebase/auth';
 import {
   ActivePinSession,
+  AudienceMode,
   InputMode,
   LessonProgressRecord,
   PinAccountRecord,
@@ -32,6 +33,7 @@ import {
   PinRequestOutcome,
   isSuperAdminEmail,
   loginWithPinAccount,
+  normalizeUsernameKey,
   savePinSessionToFirestore,
   submitPinAccountRequest,
   subscribePinWorkspace,
@@ -41,6 +43,31 @@ import { subscribeAdminPinAccounts } from '../firebase/adminService';
 
 const GUEST_STORAGE_KEY = 'virtuoso_piano_guest_v1';
 const PIN_SESSION_STORAGE_KEY = 'virtuoso_piano_pin_session_v1';
+const AUDIENCE_MAP_STORAGE_KEY = 'virtuoso_piano_audience_map_v1';
+
+function readAudienceMap(): Record<string, AudienceMode> {
+  try {
+    const raw = window.localStorage.getItem(AUDIENCE_MAP_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, AudienceMode> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === 'kids' || v === 'adult') out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeAudienceMap(map: Record<string, AudienceMode>): void {
+  try {
+    window.localStorage.setItem(AUDIENCE_MAP_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage failures
+  }
+}
 
 interface StoredGuestState {
   active: boolean;
@@ -154,6 +181,8 @@ interface AuthContextValue {
   isGuest: boolean;
   guestName: string;
   authLoading: boolean;
+  audienceMode: AudienceMode;
+  setAudienceMode: (mode: AudienceMode) => void;
   profile: UserProfile | null;
   progressMap: Record<string, LessonProgressRecord>;
   sessions: PracticeSessionRecord[];
@@ -164,10 +193,18 @@ interface AuthContextValue {
   micSensitivity: number;
   signInBanner: { message: string; needsStandaloneBrowser?: boolean } | null;
   clearSignInBanner: () => void;
-  loginWithGoogle: () => Promise<SignInOutcome>;
-  registerPinAccount: (name: string, pin: string) => Promise<PinRequestOutcome>;
-  loginWithPin: (name: string, pin: string) => Promise<PinLoginOutcome>;
-  loginAsGuest: (nickname?: string) => void;
+  loginWithGoogle: (preferredMode?: AudienceMode) => Promise<SignInOutcome>;
+  registerPinAccount: (
+    name: string,
+    pin: string,
+    preferredMode?: AudienceMode
+  ) => Promise<PinRequestOutcome>;
+  loginWithPin: (
+    name: string,
+    pin: string,
+    preferredMode?: AudienceMode
+  ) => Promise<PinLoginOutcome>;
+  loginAsGuest: (nickname?: string, preferredMode?: AudienceMode) => void;
   logout: () => Promise<void>;
   resetGuestData: () => void;
   recordCompletedSession: (
@@ -197,6 +234,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [pinWorkspace, setPinWorkspace] = useState<PinWorkspaceRecord | null>(null);
   const [adminPinAccounts, setAdminPinAccounts] = useState<PinAccountRecord[]>([]);
   const [guestState, setGuestState] = useState<StoredGuestState | null>(() => readStoredGuest());
+  const [audienceMap, setAudienceMap] = useState<Record<string, AudienceMode>>(() =>
+    readAudienceMap()
+  );
   const [authLoading, setAuthLoading] = useState<boolean>(isFirebaseConfigured);
   const [cloudProfile, setCloudProfile] = useState<UserProfile | null>(null);
   const [cloudProgressMap, setCloudProgressMap] = useState<Record<string, LessonProgressRecord>>(
@@ -341,39 +381,65 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [pinSession, user]);
 
-  const loginWithGoogle = useCallback(async (): Promise<SignInOutcome> => {
-    setSignInBanner(null);
-    if (!isFirebaseConfigured) {
-      setSetupGuideOpen(true);
-      return {
-        ok: false,
-        errorMessage: 'Konfigurasi Firebase belum diisi. Ikuti panduan koneksi cepat di layar.',
-      };
-    }
-
-    const res = await signInWithGoogle();
-    if (!res.ok && res.errorMessage) {
-      setSignInBanner({
-        message: res.errorMessage,
-        needsStandaloneBrowser: res.needsStandaloneBrowser,
-      });
-    }
-    return res;
+  const saveAccountAudience = useCallback((accountKey: string, mode: AudienceMode) => {
+    setAudienceMap((prev) => {
+      const next = { ...prev, [accountKey]: mode };
+      writeAudienceMap(next);
+      return next;
+    });
   }, []);
 
+  const loginWithGoogle = useCallback(
+    async (preferredMode?: AudienceMode): Promise<SignInOutcome> => {
+      setSignInBanner(null);
+      if (!isFirebaseConfigured) {
+        setSetupGuideOpen(true);
+        return {
+          ok: false,
+          errorMessage: 'Konfigurasi Firebase belum diisi. Ikuti panduan koneksi cepat di layar.',
+        };
+      }
+
+      const res = await signInWithGoogle();
+      if (res.ok && auth?.currentUser && preferredMode) {
+        saveAccountAudience(`gmail:${auth.currentUser.uid}`, preferredMode);
+      }
+      if (!res.ok && res.errorMessage) {
+        setSignInBanner({
+          message: res.errorMessage,
+          needsStandaloneBrowser: res.needsStandaloneBrowser,
+        });
+      }
+      return res;
+    },
+    [saveAccountAudience]
+  );
+
   const registerPinAccount = useCallback(
-    async (name: string, pin: string): Promise<PinRequestOutcome> => {
+    async (
+      name: string,
+      pin: string,
+      preferredMode?: AudienceMode
+    ): Promise<PinRequestOutcome> => {
       setSignInBanner(null);
       if (!isFirebaseConfigured) {
         return { ok: false, errorMessage: 'Database cloud belum terkonfigurasi.' };
       }
-      return submitPinAccountRequest(name, pin);
+      const res = await submitPinAccountRequest(name, pin);
+      if (res.ok && res.usernameKey && preferredMode) {
+        saveAccountAudience(`pin:${res.usernameKey}`, preferredMode);
+      }
+      return res;
     },
-    []
+    [saveAccountAudience]
   );
 
   const loginWithPin = useCallback(
-    async (name: string, pin: string): Promise<PinLoginOutcome> => {
+    async (
+      name: string,
+      pin: string,
+      preferredMode?: AudienceMode
+    ): Promise<PinLoginOutcome> => {
       setSignInBanner(null);
       if (!isFirebaseConfigured) {
         return { ok: false, errorMessage: 'Database cloud belum terkonfigurasi.' };
@@ -385,33 +451,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           cleanupSubscriptions();
           await signOutGoogle();
         }
+        if (preferredMode) {
+          saveAccountAudience(`pin:${outcome.session.usernameKey}`, preferredMode);
+        }
         writeStoredPinSession(outcome.session);
         setPinSession(outcome.session);
       }
       return outcome;
     },
-    [cleanupSubscriptions, user]
+    [cleanupSubscriptions, saveAccountAudience, user]
   );
 
-  const loginAsGuest = useCallback((nickname?: string) => {
-    setSignInBanner(null);
-    writeStoredPinSession(null);
-    setPinSession(null);
-    setPinWorkspace(null);
+  const loginAsGuest = useCallback(
+    (nickname?: string, preferredMode?: AudienceMode) => {
+      setSignInBanner(null);
+      writeStoredPinSession(null);
+      setPinSession(null);
+      setPinWorkspace(null);
 
-    const existing = readStoredGuest();
-    const nextName = nickname?.trim().slice(0, 40);
-    const nextState: StoredGuestState = existing
-      ? {
-          ...existing,
-          active: true,
-          displayName: nextName || existing.displayName || 'Tamu Pianis',
-          updatedAt: new Date().toISOString(),
-        }
-      : createFreshGuestState(nextName || 'Tamu Pianis');
-    writeStoredGuest(nextState);
-    setGuestState(nextState);
-  }, []);
+      const existing = readStoredGuest();
+      const nextName = nickname?.trim().slice(0, 40);
+      const nextState: StoredGuestState = existing
+        ? {
+            ...existing,
+            active: true,
+            displayName: nextName || existing.displayName || 'Tamu Pianis',
+            updatedAt: new Date().toISOString(),
+          }
+        : createFreshGuestState(nextName || 'Tamu Pianis');
+      if (preferredMode) {
+        const guestKey = `guest:${normalizeUsernameKey(nextState.displayName) || 'default'}`;
+        saveAccountAudience(guestKey, preferredMode);
+      }
+      writeStoredGuest(nextState);
+      setGuestState(nextState);
+    },
+    [saveAccountAudience]
+  );
 
   const logout = useCallback(async () => {
     if (user) {
@@ -667,10 +743,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ? guestState.sessions
         : [];
 
-  const unlockedLevel = Math.max(
-    activeProfile?.unlockedLevel ?? 1,
-    computeUnlockedLevel(activeProgressMap)
+  const unlockedLevel = computeUnlockedLevel(activeProgressMap);
+
+  const activeAccountKey = user
+    ? `gmail:${user.uid}`
+    : isPinUser && pinSession
+      ? `pin:${pinSession.usernameKey}`
+      : isGuest && guestState
+        ? `guest:${normalizeUsernameKey(guestState.displayName) || 'default'}`
+        : 'visitor';
+
+  const audienceMode: AudienceMode =
+    audienceMap[activeAccountKey] ?? audienceMap.visitor ?? 'adult';
+
+  const setAudienceMode = useCallback(
+    (mode: AudienceMode) => {
+      saveAccountAudience(activeAccountKey, mode);
+    },
+    [activeAccountKey, saveAccountAudience]
   );
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = audienceMode;
+  }, [audienceMode]);
 
   return (
     <AuthContext.Provider
@@ -685,6 +780,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isGuest,
         guestName: guestState?.displayName || 'Tamu Pianis',
         authLoading,
+        audienceMode,
+        setAudienceMode,
         profile: activeProfile,
         progressMap: activeProgressMap,
         sessions: activeSessions,

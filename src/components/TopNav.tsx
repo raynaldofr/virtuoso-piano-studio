@@ -8,15 +8,18 @@ import {
   Radio,
   ShieldCheck,
   Sliders,
+  Sparkles,
   User as UserIcon,
   UserCheck,
 } from 'lucide-react';
-import { AppTab, UserProfile } from '../types/music';
+import { AppTab, AudienceMode, UserProfile } from '../types/music';
 import { User } from 'firebase/auth';
 
 interface TopNavProps {
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
+  audienceMode: AudienceMode;
+  onToggleAudienceMode: () => void;
   user: User | null;
   isPinUser: boolean;
   isSuperAdmin: boolean;
@@ -33,6 +36,8 @@ interface TopNavProps {
 export const TopNav: React.FC<TopNavProps> = ({
   activeTab,
   onSelectTab,
+  audienceMode,
+  onToggleAudienceMode,
   user,
   isPinUser,
   isSuperAdmin,
@@ -45,6 +50,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   onOpenCalibration,
   onOpenInstall,
 }) => {
+  const isKids = audienceMode === 'kids';
   const displayName = profile?.displayName || user?.displayName || guestName || 'Akun';
   const initials = displayName
     .split(' ')
@@ -67,8 +73,14 @@ export const TopNav: React.FC<TopNavProps> = ({
             className="brand-icon"
           />
           <div>
-            <div className="brand-title">Virtuoso Piano</div>
-            <div className="brand-subtitle">Deteksi Nada Live · Kurikulum Bertahap</div>
+            <div className="brand-title">
+              {isKids ? 'Virtuoso Junior 🐱' : 'Virtuoso Piano'}
+            </div>
+            <div className="brand-subtitle">
+              {isKids
+                ? 'Petualangan Musik Ceria · Piano Live'
+                : 'Deteksi Nada Live · Kurikulum Kemahiran'}
+            </div>
           </div>
         </button>
 
@@ -80,7 +92,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             onClick={() => onSelectTab('journey')}
           >
             <BookOpen size={15} />
-            <span>Kurikulum</span>
+            <span>{isKids ? 'Peta Pulau' : 'Kurikulum'}</span>
           </button>
           <button
             type="button"
@@ -89,7 +101,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             onClick={() => onSelectTab('songs')}
           >
             <Music size={15} />
-            <span>Lagu Terpandu</span>
+            <span>{isKids ? 'Lagu Seru' : 'Lagu Terpandu'}</span>
           </button>
           <button
             type="button"
@@ -98,7 +110,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             onClick={() => onSelectTab('studio')}
           >
             <Radio size={15} />
-            <span>Studio Live</span>
+            <span>{isKids ? 'Bebas Main' : 'Studio Live'}</span>
           </button>
           <button
             type="button"
@@ -107,7 +119,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             onClick={() => onSelectTab('profile')}
           >
             <UserIcon size={15} />
-            <span>Progres</span>
+            <span>{isKids ? 'Stiker & Trofi' : 'Progres'}</span>
           </button>
 
           {isSuperAdmin && (
@@ -131,6 +143,21 @@ export const TopNav: React.FC<TopNavProps> = ({
         <div className="nav-actions">
           <button
             type="button"
+            id="nav-audience-toggle-btn"
+            className={`audience-nav-pill ${isKids ? 'kids' : 'adult'}`}
+            onClick={onToggleAudienceMode}
+            title={
+              isKids
+                ? 'Mode Anak-Anak aktif (klik untuk beralih ke Mode Dewasa)'
+                : 'Mode Dewasa aktif (klik untuk beralih ke Mode Anak Ceria)'
+            }
+          >
+            <Sparkles size={13} />
+            <span>{isKids ? 'Mode Anak' : 'Mode Dewasa'}</span>
+          </button>
+
+          <button
+            type="button"
             id="nav-calibrate-btn"
             className="btn btn-secondary btn-sm"
             onClick={onOpenCalibration}
@@ -149,7 +176,7 @@ export const TopNav: React.FC<TopNavProps> = ({
               title="Install ke HP, Tablet, atau Desktop"
             >
               <Download size={14} />
-              <span>Install</span>
+              <span className="hide-xs">Install</span>
             </button>
           )}
 

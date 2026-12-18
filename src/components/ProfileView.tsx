@@ -1,28 +1,46 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Award,
   Clock,
+  Crown,
   Flame,
   KeyRound,
   LogIn,
   LogOut,
+  Music,
+  Repeat,
   RotateCcw,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Star,
+  Trophy,
   UserCheck,
+  Zap,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import {
   ActivePinSession,
+  AudienceMode,
   LessonProgressRecord,
   PracticeSessionRecord,
   UserProfile,
 } from '../types/music';
 import { CURRICULUM_LEVELS, getLessonsByLevel } from '../data/curriculum';
-import { formatDuration, getRankFromXp } from '../audio/noteUtils';
+import {
+  AchievementBadge,
+  evaluateAchievements,
+  evaluateLevelReadiness,
+  getAudienceRankFromXp,
+  getLessonMasteryInfo,
+} from '../data/masterySystem';
+import { formatDuration } from '../audio/noteUtils';
+import { MiloCatMascot } from './KidsMascot';
 
 interface ProfileViewProps {
+  audienceMode: AudienceMode;
+  onChangeAudienceMode: (mode: AudienceMode) => void;
+  unlockedLevel: number;
   user: User | null;
   pinSession: ActivePinSession | null;
   isPinUser: boolean;
@@ -55,7 +73,34 @@ function formatJoinDate(iso?: string): string {
   });
 }
 
+function renderAchievementIcon(key: AchievementBadge['iconKey']) {
+  switch (key) {
+    case 'crown':
+      return <Crown size={18} />;
+    case 'repeat':
+      return <Repeat size={18} />;
+    case 'flame':
+      return <Flame size={18} />;
+    case 'tempo':
+      return <Zap size={18} />;
+    case 'exam':
+      return <Trophy size={18} />;
+    case 'hands':
+    case 'chord':
+    case 'anime':
+      return <Music size={18} />;
+    case 'perfect':
+    case 'star50':
+      return <Star size={18} />;
+    default:
+      return <Sparkles size={18} />;
+  }
+}
+
 export const ProfileView: React.FC<ProfileViewProps> = ({
+  audienceMode,
+  onChangeAudienceMode,
+  unlockedLevel,
   user,
   pinSession,
   isPinUser,
@@ -76,20 +121,40 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onResetGuest,
   onOpenSetupGuide,
 }) => {
-  const xp = profile?.xp ?? Object.values(progressMap).reduce((s, p) => s + p.stars * 45, 0);
-  const rank = getRankFromXp(xp);
-  const totalStars = Object.values(progressMap).reduce((s, p) => s + p.stars, 0);
+  const isKids = audienceMode === 'kids';
+  const xp = profile?.xp ?? Object.values(progressMap).reduce((s, p) => s + (p.stars || 0) * 45, 0);
+  const rank = getAudienceRankFromXp(xp, audienceMode);
+  const totalStars = Object.values(progressMap).reduce((s, p) => s + (p.stars || 0), 0);
+  const totalCrowns = Object.values(progressMap).filter(
+    (p) => getLessonMasteryInfo(p, audienceMode).isMastered
+  ).length;
+
+  const achievements = useMemo(
+    () =>
+      evaluateAchievements(
+        progressMap,
+        sessions,
+        profile?.streakDays ?? 0,
+        unlockedLevel,
+        audienceMode
+      ),
+    [audienceMode, profile?.streakDays, progressMap, sessions, unlockedLevel]
+  );
+
+  const unlockedBadgesCount = achievements.filter((a) => a.unlocked).length;
 
   return (
     <div>
       <div className="section-header-row">
         <div>
           <h1 className="section-heading" style={{ fontSize: '1.85rem' }}>
-            Profil Pianis & Riwayat Latihan
+            {isKids
+              ? 'Koleksi Stiker, Mahkota & Profil Petualang!'
+              : 'Profil Pianis, Kemahiran & Riwayat Latihan'}
           </h1>
           <p className="section-sub">
             {user
-              ? 'Semua progres level, bintang lagu, dan riwayat sesi Anda tersinkron di akun Google.'
+              ? 'Semua progres level, Mahkota Mahir, bintang lagu, dan riwayat sesi Anda tersinkron di akun Google.'
               : isPinUser
                 ? 'Akun Nama + PIN Anda aktif dan terverifikasi — semua progres tersimpan permanen di cloud.'
                 : isGuest
@@ -100,7 +165,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </div>
 
       <div className="profile-grid">
-        {/* Left: Account & Settings */}
+        {/* Left: Account, Audience Mode & Mic Settings */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <section className="studio-card">
             {user ? (
@@ -121,7 +186,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
                   )}
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: '1.08rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        fontSize: '1.08rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
                       <span>{profile?.displayName || user.displayName}</span>
                       {isSuperAdmin && <span className="pill-role-tag admin">Super Admin</span>}
                     </div>
@@ -139,7 +212,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
                     gap: 8,
                     marginBottom: 16,
                   }}
@@ -149,8 +222,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div className="summary-stat-lbl">Total XP</div>
                   </div>
                   <div className="summary-stat-box">
+                    <div className="summary-stat-val">{totalCrowns}</div>
+                    <div className="summary-stat-lbl">Mahkota 👑</div>
+                  </div>
+                  <div className="summary-stat-box">
                     <div className="summary-stat-val">{profile?.streakDays ?? 0}</div>
-                    <div className="summary-stat-lbl">Hari Streak</div>
+                    <div className="summary-stat-lbl">Streak</div>
                   </div>
                   <div className="summary-stat-box">
                     <div className="summary-stat-val">{totalStars}</div>
@@ -190,18 +267,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             ) : isPinUser && pinSession ? (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
-                  <div
-                    className="user-avatar"
-                    style={{
-                      width: 54,
-                      height: 54,
-                      fontSize: '1.2rem',
-                      background: 'var(--accent-brass-soft)',
-                      color: 'var(--accent-brass)',
-                    }}
-                  >
-                    <KeyRound size={24} />
-                  </div>
+                  {isKids ? (
+                    <MiloCatMascot mood="cheer" size={54} />
+                  ) : (
+                    <div
+                      className="user-avatar"
+                      style={{
+                        width: 54,
+                        height: 54,
+                        fontSize: '1.2rem',
+                        background: 'var(--accent-brass-soft)',
+                        color: 'var(--accent-brass)',
+                      }}
+                    >
+                      <KeyRound size={24} />
+                    </div>
+                  )}
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '1.08rem' }}>
                       {profile?.displayName || pinSession.displayName}
@@ -220,7 +301,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
                     gap: 8,
                     marginBottom: 16,
                   }}
@@ -230,8 +311,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div className="summary-stat-lbl">Total XP</div>
                   </div>
                   <div className="summary-stat-box">
+                    <div className="summary-stat-val">{totalCrowns}</div>
+                    <div className="summary-stat-lbl">Mahkota 👑</div>
+                  </div>
+                  <div className="summary-stat-box">
                     <div className="summary-stat-val">{profile?.streakDays ?? 0}</div>
-                    <div className="summary-stat-lbl">Hari Streak</div>
+                    <div className="summary-stat-lbl">Streak</div>
                   </div>
                   <div className="summary-stat-box">
                     <div className="summary-stat-val">{totalStars}</div>
@@ -253,18 +338,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             ) : isGuest ? (
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
-                  <div
-                    className="user-avatar"
-                    style={{
-                      width: 54,
-                      height: 54,
-                      fontSize: '1.2rem',
-                      background: 'var(--hand-right-soft)',
-                      color: 'var(--hand-right)',
-                    }}
-                  >
-                    <UserCheck size={24} />
-                  </div>
+                  {isKids ? (
+                    <MiloCatMascot mood="happy" size={54} />
+                  ) : (
+                    <div
+                      className="user-avatar"
+                      style={{
+                        width: 54,
+                        height: 54,
+                        fontSize: '1.2rem',
+                        background: 'var(--hand-right-soft)',
+                        color: 'var(--hand-right)',
+                      }}
+                    >
+                      <UserCheck size={24} />
+                    </div>
+                  )}
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '1.08rem' }}>{guestName}</div>
                     <div style={{ fontSize: '0.82rem', color: 'var(--hand-right)', fontWeight: 600 }}>
@@ -276,7 +365,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
                     gap: 8,
                     marginBottom: 16,
                   }}
@@ -286,8 +375,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     <div className="summary-stat-lbl">Total XP</div>
                   </div>
                   <div className="summary-stat-box">
+                    <div className="summary-stat-val">{totalCrowns}</div>
+                    <div className="summary-stat-lbl">Mahkota 👑</div>
+                  </div>
+                  <div className="summary-stat-box">
                     <div className="summary-stat-val">{profile?.streakDays ?? 0}</div>
-                    <div className="summary-stat-lbl">Hari Streak</div>
+                    <div className="summary-stat-lbl">Streak</div>
                   </div>
                   <div className="summary-stat-box">
                     <div className="summary-stat-val">{totalStars}</div>
@@ -350,8 +443,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   }}
                 >
                   Pilih <strong>Akun Nama + PIN</strong> (tanpa Gmail, perlu approval Admin) atau{' '}
-                  <strong>Google (Gmail)</strong> agar progres latihan tersimpan permanen di cloud
-                  dan bisa dibuka dari HP, iPad, maupun laptop.
+                  <strong>Google (Gmail)</strong> agar progres latihan & stiker mahkota tersimpan
+                  permanen di cloud.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
                   <button
@@ -361,7 +454,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     onClick={onOpenAuthModal}
                   >
                     <KeyRound size={16} />
-                    <span>Masuk / Daftar Nama + PIN (Tanpa Gmail)</span>
+                    <span>Masuk / Daftar Nama + PIN (Pilih Usia Anak / Dewasa)</span>
                   </button>
                   <button
                     type="button"
@@ -384,6 +477,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               </div>
             )}
+          </section>
+
+          {/* Audience / Age Theme Settings Card */}
+          <section className="studio-card">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Sparkles size={16} color="var(--accent-brass)" />
+              <h2 style={{ margin: 0, fontSize: '1.05rem' }}>Tema Usia & Gaya Tampilan Akun</h2>
+            </div>
+            <p style={{ margin: '0 0 12px', fontSize: '0.82rem', color: 'var(--ink-secondary)' }}>
+              Pilihan tema ini tersimpan otomatis untuk akun yang sedang aktif sehingga Ayah/Ibu dan
+              Anak bisa memiliki tampilan favorit masing-masing.
+            </p>
+            <div className="audience-cards-grid">
+              <button
+                type="button"
+                className={`audience-choice-card kids ${isKids ? 'selected' : ''}`}
+                onClick={() => onChangeAudienceMode('kids')}
+              >
+                <MiloCatMascot mood={isKids ? 'cheer' : 'happy'} size={38} />
+                <div className="audience-choice-text">
+                  <strong>Anak-Anak (Ceria)</strong>
+                  <span>Warna Pelangi Do-Re-Mi & Pulau Milo</span>
+                </div>
+              </button>
+              <button
+                type="button"
+                className={`audience-choice-card adult ${!isKids ? 'selected' : ''}`}
+                onClick={() => onChangeAudienceMode('adult')}
+              >
+                <span className="audience-adult-emblem" aria-hidden="true">
+                  🎼
+                </span>
+                <div className="audience-choice-text">
+                  <strong>Remaja & Dewasa</strong>
+                  <span>Studio Konser Elegan</span>
+                </div>
+              </button>
+            </div>
           </section>
 
           {/* Acoustic Sensitivity Settings */}
@@ -431,8 +562,49 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </section>
         </div>
 
-        {/* Right: Level Mastery + Practice Session History */}
+        {/* Right: Achievement Sticker Album + Level Mastery + Session History */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {/* 12 Collectible Achievements / Stickers */}
+          <section className="studio-card">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Trophy size={17} color="var(--accent-brass)" />
+                <h2 style={{ margin: 0, fontSize: '1.08rem' }}>
+                  {isKids ? 'Album Stiker & Trofi Juara' : 'Lencana Pencapaian & Kemahiran'}
+                </h2>
+              </div>
+              <span className="mono level-completion-pill">
+                {unlockedBadgesCount} / {achievements.length} Terbuka
+              </span>
+            </div>
+
+            <div className="achievements-grid">
+              {achievements.map((ach) => (
+                <div
+                  key={ach.id}
+                  className={`achievement-tile ${ach.unlocked ? 'unlocked' : 'locked'}`}
+                  title={ach.description}
+                >
+                  <div className="achievement-icon-wrap">
+                    {renderAchievementIcon(ach.iconKey)}
+                  </div>
+                  <div className="achievement-meta">
+                    <strong>{ach.title}</strong>
+                    <span>{ach.description}</span>
+                  </div>
+                  <span className="mono achievement-progress">{ach.progressText}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+
           <section className="studio-card">
             <div
               style={{
@@ -442,7 +614,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 marginBottom: 14,
               }}
             >
-              <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Penguasaan per Level</h2>
+              <h2 style={{ margin: 0, fontSize: '1.08rem' }}>
+                {isKids ? 'Penguasaan 6 Pulau Petualangan' : 'Penguasaan per Level (9 Tahap/Level)'}
+              </h2>
               <span
                 style={{
                   display: 'inline-flex',
@@ -461,8 +635,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {CURRICULUM_LEVELS.map((lvl) => {
                 const items = getLessonsByLevel(lvl.levelNumber);
-                const done = items.filter((l) => progressMap[l.id]?.completed).length;
-                const pct = Math.round((done / Math.max(1, items.length)) * 100);
+                const readiness = evaluateLevelReadiness(lvl.levelNumber, progressMap);
+                const pct = Math.round((readiness.completedCount / Math.max(1, items.length)) * 100);
                 return (
                   <div key={lvl.levelNumber}>
                     <div
@@ -471,13 +645,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         justifyContent: 'space-between',
                         fontSize: '0.84rem',
                         marginBottom: 5,
+                        gap: 8,
                       }}
                     >
                       <span>
-                        <strong>Level {lvl.levelNumber}</strong> · {lvl.title}
+                        <strong>Level {lvl.levelNumber}</strong> ·{' '}
+                        {isKids && lvl.kidsIslandTitle ? lvl.kidsIslandTitle : lvl.title}
                       </span>
-                      <span className="mono" style={{ color: 'var(--ink-muted)' }}>
-                        {done}/{items.length} ({pct}%)
+                      <span className="mono" style={{ color: 'var(--ink-muted)', whiteSpace: 'nowrap' }}>
+                        {readiness.completedCount}/{items.length} lulus · {readiness.masteredCount}👑
                       </span>
                     </div>
                     <div
@@ -492,7 +668,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         style={{
                           height: '100%',
                           width: `${pct}%`,
-                          background: pct === 100 ? 'var(--hand-right)' : 'var(--accent-brass)',
+                          background: readiness.isGraduated
+                            ? 'var(--hand-right)'
+                            : 'var(--accent-brass)',
                           borderRadius: 999,
                           transition: 'width 300ms ease',
                         }}
