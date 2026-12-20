@@ -36,7 +36,7 @@ import { QWERTY_TO_MIDI, midiToNoteName } from '../audio/noteUtils';
 import { pianoSynth } from '../audio/pianoSynth';
 import { livePitchEngine, matchTargetNotes } from '../audio/pitchEngine';
 import { midiEngine } from '../audio/midiEngine';
-import { getTotalBeats } from '../data/curriculum';
+import { getBeatsPerBar, getTotalBeats } from '../data/curriculum';
 import { ScrollingGrandStaff, StepStatus } from './ScrollingGrandStaff';
 import { FallingNotesCanvas } from './FallingNotesCanvas';
 import { PianoKeyboard } from './PianoKeyboard';
@@ -178,7 +178,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   const midiMidisRef = useRef<number[]>([]);
 
   const totalBeats = useMemo(() => getTotalBeats(lesson), [lesson]);
-  const beatsPerBar = lesson.timeSignature[0];
+  const beatsPerBar = getBeatsPerBar(lesson);
   const totalBars = Math.max(1, Math.ceil(totalBeats / beatsPerBar));
   const effectiveBpm = Math.round((lesson.bpm * tempoPercent) / 100);
 

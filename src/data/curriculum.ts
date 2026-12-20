@@ -1440,6 +1440,12 @@ export function getLessonById(id: string): Lesson | undefined {
   return ALL_PLAYABLE_LESSONS.find((l) => l.id === id);
 }
 
+/** Bar length in quarter-note beats (6/8 → 3, 2/2 → 4, 3/4 → 3). */
+export function getBeatsPerBar(lesson: Lesson): number {
+  const [num, den] = lesson.timeSignature;
+  return (num * 4) / (den || 4);
+}
+
 export function getTotalBeats(lesson: Lesson): number {
   if (lesson.steps.length === 0) return 4;
   const last = lesson.steps[lesson.steps.length - 1];

@@ -2,8 +2,8 @@ import { parseMidiFile } from '../audio/midiFileParser';
 import {
   CollectionCategoryId,
   CollectionSong,
-  lessonDurationSec,
   midiFileToLesson,
+  songFromLesson,
 } from './songCollection';
 
 /**
@@ -63,13 +63,7 @@ function toCollectionSong(item: StoredImport): CollectionSong | null {
       title: item.title,
       categoryId: item.categoryId,
     });
-    return {
-      lesson,
-      categoryId: item.categoryId,
-      durationSec: lessonDurationSec(lesson),
-      source: 'imported',
-      importId: item.id,
-    };
+    return songFromLesson(lesson, item.categoryId, 'imported', { importId: item.id });
   } catch {
     return null;
   }

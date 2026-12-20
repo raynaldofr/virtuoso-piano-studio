@@ -7,6 +7,7 @@ import {
   CollectionCategoryId,
   CollectionSong,
   getBuiltInCollectionSongs,
+  resolveCollectionLesson,
 } from '../data/songCollection';
 import { deleteImportedSong, importMidiFile, loadImportedSongs } from '../data/importedSongs';
 import { pianoSynth } from '../audio/pianoSynth';
@@ -66,10 +67,20 @@ export const SongCollectionView: React.FC<SongCollectionViewProps> = ({
     setImported((prev) => prev.filter((s) => s.importId !== song.importId));
   };
 
-  const start = (song: CollectionSong, listenOnly: boolean) => {
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+
+  const start = async (song: CollectionSong, listenOnly: boolean) => {
     // Unlock audio inside the click so iPad/Safari allows the demo to sound
     pianoSynth.unlock();
-    onStartSong(song.lesson, listenOnly);
+    setImportError(null);
+    setLoadingId(song.id);
+    try {
+      onStartSong(await resolveCollectionLesson(song), listenOnly);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Lagu gagal dimuat');
+    } finally {
+      setLoadingId(null);
+    }
   };
 
   if (!category) {
@@ -166,27 +177,28 @@ export const SongCollectionView: React.FC<SongCollectionViewProps> = ({
       ) : (
         <div className="collection-list">
           {songs.map((song) => {
-            const rec = progressMap[song.lesson.id];
+            const rec = progressMap[song.id];
             return (
-              <div key={song.lesson.id} className="collection-row">
+              <div key={song.id} className="collection-row">
                 <div className="collection-row-main">
                   <div className="lesson-title" style={{ margin: 0 }}>
-                    {song.lesson.title}
+                    {song.title}
                   </div>
                   <div className="lesson-subtitle" style={{ margin: '2px 0 0' }}>
-                    {song.lesson.composer}
+                    {song.composer}
                     {song.editionNote ? ` · ${song.editionNote}` : ''}
                   </div>
+                  {song.credit && <div className="collection-credit">{song.credit}</div>}
                   <div className="collection-meta mono">
                     <span>{formatClock(song.durationSec)}</span>
                     <span>·</span>
-                    <span>{song.lesson.bpm} BPM</span>
+                    <span>{song.bpm} BPM</span>
                     <span>·</span>
                     <span>
-                      {song.lesson.timeSignature[0]}/{song.lesson.timeSignature[1]}
+                      {song.timeSignature[0]}/{song.timeSignature[1]}
                     </span>
                     <span>·</span>
-                    <span>{song.lesson.hands === 'both' ? '2 tangan' : '1 tangan'}</span>
+                    <span>{song.hands === 'both' ? '2 tangan' : '1 tangan'}</span>
                     {rec && rec.attempts > 0 && (
                       <>
                         <span>·</span>
@@ -199,15 +211,17 @@ export const SongCollectionView: React.FC<SongCollectionViewProps> = ({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={() => start(song, true)}
+                    disabled={loadingId !== null}
+                    onClick={() => void start(song, true)}
                   >
                     <Headphones size={14} />
-                    <span>Dengar lengkap</span>
+                    <span>{loadingId === song.id ? 'Memuat…' : 'Dengar lengkap'}</span>
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => start(song, false)}
+                    disabled={loadingId !== null}
+                    onClick={() => void start(song, false)}
                   >
                     <Play size={14} />
                     <span>Latihan</span>
@@ -216,7 +230,7 @@ export const SongCollectionView: React.FC<SongCollectionViewProps> = ({
                     <button
                       type="button"
                       className="btn btn-ghost btn-icon"
-                      aria-label={`Hapus ${song.lesson.title}`}
+                      aria-label={`Hapus ${song.title}`}
                       title="Hapus dari rak"
                       onClick={() => handleDelete(song)}
                     >

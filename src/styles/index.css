@@ -3417,3 +3417,9 @@ button {
     white-space: nowrap;
   }
 }
+
+.collection-credit {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}

@@ -1,5 +1,6 @@
 import { Hand, Lesson, LessonStep, NoteSpec } from '../types/music';
-import { ParsedMidiFile } from '../audio/midiFileParser';
+import { ParsedMidiFile, parseMidiFile } from '../audio/midiFileParser';
+import { BUNDLED_MIDI_SONGS } from './bundledMidiSongs';
 
 /**
  * Koleksi Lagu — full-length song collection grouped by category.
@@ -14,6 +15,7 @@ export type CollectionCategoryId =
   | 'disney'
   | 'ghibli'
   | 'klasik'
+  | 'rakyat-dunia'
   | 'pop-indo'
   | 'pop-internasional';
 
@@ -56,6 +58,13 @@ export const COLLECTION_CATEGORIES: CollectionCategory[] = [
     hasBuiltIn: true,
   },
   {
+    id: 'rakyat-dunia',
+    title: 'Lagu Rakyat & Natal',
+    emoji: '🎻',
+    description: 'Lagu rakyat dan lagu Natal klasik dari berbagai negara, versi lengkap',
+    hasBuiltIn: true,
+  },
+  {
     id: 'pop-indo',
     title: 'Pop Indonesia',
     emoji: '🇮🇩',
@@ -72,13 +81,47 @@ export const COLLECTION_CATEGORIES: CollectionCategory[] = [
 ];
 
 export interface CollectionSong {
-  lesson: Lesson;
+  id: string;
+  title: string;
+  composer: string;
   categoryId: CollectionCategoryId;
   durationSec: number;
-  source: 'built-in' | 'imported';
+  bpm: number;
+  timeSignature: [number, number];
+  hands: Lesson['hands'];
+  source: 'built-in' | 'bundled-midi' | 'imported';
   /** Short note on what part of the work is included */
   editionNote?: string;
+  /** Licence / transcription credit for bundled scores */
+  credit?: string;
+  /** Ready lesson (built-in & imported songs) */
+  lesson?: Lesson;
+  /** Bundled MIDI file served from /public, loaded when the song is opened */
+  midiUrl?: string;
+  /** Playback speed factor for bundled files whose score has no tempo mark */
+  tempoScale?: number;
   importId?: string;
+}
+
+export function songFromLesson(
+  lesson: Lesson,
+  categoryId: CollectionCategoryId,
+  source: CollectionSong['source'],
+  extra?: Partial<CollectionSong>
+): CollectionSong {
+  return {
+    id: lesson.id,
+    title: lesson.title,
+    composer: lesson.composer,
+    categoryId,
+    durationSec: lessonDurationSec(lesson),
+    bpm: lesson.bpm,
+    timeSignature: lesson.timeSignature,
+    hands: lesson.hands,
+    source,
+    lesson,
+    ...extra,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -470,6 +513,25 @@ function twinkleTheme(): Lesson {
   );
 }
 
+/** Load (or return) the playable lesson for any collection song. */
+export async function resolveCollectionLesson(song: CollectionSong): Promise<Lesson> {
+  if (song.lesson) return song.lesson;
+  if (!song.midiUrl) throw new Error('Lagu ini tidak punya data not');
+  const res = await fetch(song.midiUrl);
+  if (!res.ok) throw new Error(`Gagal memuat lagu (${res.status})`);
+  const lesson = midiFileToLesson(parseMidiFile(await res.arrayBuffer()), {
+    id: song.id,
+    title: song.title,
+    categoryId: song.categoryId,
+  });
+  if (song.tempoScale) lesson.bpm = Math.round(lesson.bpm * song.tempoScale);
+  lesson.composer = song.composer;
+  lesson.subtitle = song.editionNote ?? lesson.subtitle;
+  lesson.introSummary = `${song.title} versi lengkap, diputar dengan tempo dan panjang aslinya.`;
+  song.lesson = lesson;
+  return lesson;
+}
+
 let builtInCache: CollectionSong[] | null = null;
 
 export function getBuiltInCollectionSongs(): CollectionSong[] {
@@ -481,13 +543,14 @@ export function getBuiltInCollectionSongs(): CollectionSong[] {
     [minuetInG(), 'Karya lengkap dengan pengulangan'],
     [preludeInC(), 'Karya lengkap 35 birama'],
   ];
-  builtInCache = entries.map(([lesson, editionNote]) => ({
-    lesson,
-    categoryId: 'klasik',
-    durationSec: lessonDurationSec(lesson),
-    source: 'built-in',
-    editionNote,
-  }));
+  builtInCache = [
+    ...entries.map(([lesson, editionNote]) =>
+      songFromLesson(lesson, 'klasik', 'built-in', { editionNote })
+    ),
+    ...BUNDLED_MIDI_SONGS.map(
+      (m): CollectionSong => ({ ...m, source: 'bundled-midi' })
+    ),
+  ];
   return builtInCache;
 }
 
@@ -522,6 +585,10 @@ export function midiFileToLesson(
     };
     const rightTrack = avg(tracks[0]) >= avg(tracks[1]) ? tracks[0] : tracks[1];
     handOf = (n) => (n.track === rightTrack ? 'right' : 'left');
+  } else if (tracks.length === 1) {
+    // A single narrow-range line is a melody: keep it all in the right hand
+    const pitches = parsed.notes.map((n) => n.midi);
+    if (Math.max(...pitches) - Math.min(...pitches) <= 24) handOf = () => 'right';
   }
 
   // Beats are derived from real seconds at the opening tempo, so any tempo changes
