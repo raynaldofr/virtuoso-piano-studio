@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Lesson } from '../types/music';
+import { getBeatsPerBar } from '../data/curriculum';
 import { midiToDiatonicStep, midiToNoteName } from '../audio/noteUtils';
 
 export type StepStatus = 'pending' | 'active' | 'hit' | 'miss';
@@ -130,7 +131,7 @@ export const ScrollingGrandStaff: React.FC<ScrollingGrandStaffProps> = ({
     }
 
     // Measure Bar Lines & Measure Numbers
-    const beatsPerBar = lesson.timeSignature[0];
+    const beatsPerBar = getBeatsPerBar(lesson);
     const totalBeats =
       lesson.steps.length > 0
         ? lesson.steps[lesson.steps.length - 1].beat +

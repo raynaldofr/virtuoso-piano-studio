@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { AudienceMode, Lesson } from '../types/music';
+import { getBeatsPerBar } from '../data/curriculum';
 import { buildKeyboardLayout, midiToNoteName } from '../audio/noteUtils';
 import { StepStatus } from './ScrollingGrandStaff';
 import { KIDS_PITCH_PALETTE } from './PianoKeyboard';
@@ -105,7 +106,7 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
     const strikeY = height - 4;
 
     // Horizontal beat & measure lines scrolling down
-    const beatsPerBar = lesson.timeSignature[0];
+    const beatsPerBar = getBeatsPerBar(lesson);
     const firstBeatLine = Math.max(0, Math.floor(currentBeat));
     const lastBeatLine = Math.ceil(currentBeat + visibleBeats + 1);
     for (let b = firstBeatLine; b <= lastBeatLine; b++) {

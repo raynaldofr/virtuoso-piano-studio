@@ -36,7 +36,7 @@ import { QWERTY_TO_MIDI, midiToNoteName } from '../audio/noteUtils';
 import { pianoSynth } from '../audio/pianoSynth';
 import { livePitchEngine, matchTargetNotes } from '../audio/pitchEngine';
 import { midiEngine } from '../audio/midiEngine';
-import { getTotalBeats } from '../data/curriculum';
+import { getBeatsPerBar, getTotalBeats } from '../data/curriculum';
 import { ScrollingGrandStaff, StepStatus } from './ScrollingGrandStaff';
 import { FallingNotesCanvas } from './FallingNotesCanvas';
 import { PianoKeyboard } from './PianoKeyboard';
@@ -49,6 +49,7 @@ interface PianoStageProps {
   previousProgress?: LessonProgressRecord;
   initialTempoPercent?: number;
   initialPracticeMode?: PracticeMode;
+  autoStartDemo?: boolean;
   initialViewMode: StageViewMode;
   initialInputMode: InputMode;
   micSensitivity: number;
@@ -77,6 +78,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   previousProgress,
   initialTempoPercent,
   initialPracticeMode,
+  autoStartDemo,
   initialViewMode,
   initialInputMode,
   micSensitivity,
@@ -176,7 +178,7 @@ export const PianoStage: React.FC<PianoStageProps> = ({
   const midiMidisRef = useRef<number[]>([]);
 
   const totalBeats = useMemo(() => getTotalBeats(lesson), [lesson]);
-  const beatsPerBar = lesson.timeSignature[0];
+  const beatsPerBar = getBeatsPerBar(lesson);
   const totalBars = Math.max(1, Math.ceil(totalBeats / beatsPerBar));
   const effectiveBpm = Math.round((lesson.bpm * tempoPercent) / 100);
 
@@ -568,6 +570,15 @@ export const PianoStage: React.FC<PianoStageProps> = ({
     [beatsPerBar, effectiveBpm, inputMode, practiceMode, resetProgressState]
   );
 
+  // Collection "Dengar lengkap": start the full-song demo once when the stage opens
+  const startPracticeRef = useRef(startPractice);
+  startPracticeRef.current = startPractice;
+  useEffect(() => {
+    if (!autoStartDemo) return;
+    const timer = setTimeout(() => startPracticeRef.current(true), 0);
+    return () => clearTimeout(timer);
+  }, [autoStartDemo, lesson.id]);
+
   const handleDrillWeakBars = useCallback(
     (barStart: number, barEnd: number) => {
       const nextLoop: [number, number] = [
@@ -679,27 +690,36 @@ export const PianoStage: React.FC<PianoStageProps> = ({
       if (isDemoMode) {
         // DEMO VIDEO MODE: Auto-plays every step cleanly with animated piano keys
         beatRef.current += dt * beatsPerSecond;
-        if (activeStep && beatRef.current >= activeStep.beat) {
-          const stepNotes = activeStep.notes.map((n) => n.midi);
-          setDemoMidis(stepNotes);
-          activeStep.notes.forEach((n) =>
+        // Play every step whose beat has passed this frame, so fast passages
+        // (dense full-length songs) keep exact time instead of lagging one step per frame.
+        let demoStep = lesson.steps[stepIdxRef.current];
+        let playedAny = false;
+        while (demoStep && beatRef.current >= demoStep.beat) {
+          const step = demoStep;
+          setDemoMidis(step.notes.map((n) => n.midi));
+          step.notes.forEach((n) =>
             pianoSynth.playNote(n.midi, {
               velocity: n.hand === 'right' ? 0.78 : 0.62,
-              durationSec: (n.durationBeats ?? activeStep.durationBeats) / beatsPerSecond,
+              durationSec: (n.durationBeats ?? step.durationBeats) / beatsPerSecond,
             })
           );
-          if (activeStep.backingNotes) {
-            activeStep.backingNotes.forEach((bm) =>
+          if (step.backingNotes) {
+            step.backingNotes.forEach((bm) =>
               pianoSynth.playNote(bm, {
                 velocity: 0.42,
-                durationSec: activeStep.durationBeats / beatsPerSecond,
+                durationSec: step.durationBeats / beatsPerSecond,
                 isBacking: true,
               })
             );
           }
-          statusesRef.current[activeIdx] = 'hit';
-          setStepStatuses([...statusesRef.current]);
+          statusesRef.current[stepIdxRef.current] = 'hit';
           stepIdxRef.current += 1;
+          playedAny = true;
+          if (loopRange && demoStep.beat >= loopRange[1]) break;
+          demoStep = lesson.steps[stepIdxRef.current];
+        }
+        if (playedAny) {
+          setStepStatuses([...statusesRef.current]);
           setActiveStepIndex(stepIdxRef.current);
         }
 
