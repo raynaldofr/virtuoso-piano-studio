@@ -9,6 +9,7 @@ import { getStandaloneBrowserUrl } from './firebase/firebase';
 import { TopNav } from './components/TopNav';
 import { CurriculumView, StartLessonLaunchOptions } from './components/CurriculumView';
 import { SongsLibraryView } from './components/SongsLibraryView';
+import { SongCollectionView } from './components/SongCollectionView';
 import { FreePlayStudio } from './components/FreePlayStudio';
 import { ProfileView } from './components/ProfileView';
 import { AdminView } from './components/AdminView';
@@ -173,6 +174,16 @@ const AppShell: React.FC = () => {
             />
           )}
 
+          {activeTab === 'collection' && (
+            <SongCollectionView
+              audienceMode={audienceMode}
+              progressMap={progressMap}
+              onStartSong={(lesson, listenOnly) =>
+                handleStartLesson(lesson, { autoStartDemo: listenOnly })
+              }
+            />
+          )}
+
           {activeTab === 'studio' && (
             <FreePlayStudio
               micSensitivity={micSensitivity}
@@ -223,6 +234,7 @@ const AppShell: React.FC = () => {
           previousProgress={progressMap[activeLesson.id]}
           initialTempoPercent={launchOpts?.suggestedTempo}
           initialPracticeMode={launchOpts?.suggestedMode}
+          autoStartDemo={launchOpts?.autoStartDemo}
           initialViewMode={preferredViewMode}
           initialInputMode={preferredInputMode}
           micSensitivity={micSensitivity}

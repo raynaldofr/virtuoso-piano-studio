@@ -3,6 +3,7 @@ import {
   BookOpen,
   Download,
   KeyRound,
+  Library,
   LogIn,
   Music,
   Radio,
@@ -102,6 +103,15 @@ export const TopNav: React.FC<TopNavProps> = ({
           >
             <Music size={15} />
             <span>{isKids ? 'Lagu Seru' : 'Lagu Terpandu'}</span>
+          </button>
+          <button
+            type="button"
+            id="nav-tab-collection"
+            className={`nav-tab ${activeTab === 'collection' ? 'active' : ''}`}
+            onClick={() => onSelectTab('collection')}
+          >
+            <Library size={15} />
+            <span>{isKids ? 'Rak Lagu' : 'Koleksi Lagu'}</span>
           </button>
           <button
             type="button"

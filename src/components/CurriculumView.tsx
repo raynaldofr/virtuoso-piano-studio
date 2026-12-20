@@ -37,6 +37,8 @@ import { MiniGameLaunchBanner } from './NoteCatcherGame';
 export interface StartLessonLaunchOptions {
   suggestedTempo?: number;
   suggestedMode?: PracticeMode;
+  /** Open the stage and immediately play the whole song as a listening demo */
+  autoStartDemo?: boolean;
 }
 
 interface CurriculumViewProps {
