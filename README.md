@@ -69,3 +69,9 @@ Aplikasi ini sudah dilengkapi `server.js` (Express, listen pada `PORT || 8080`) 
   gcloud alpha run deploy virtuoso-piano-studio --source . --no-build --base-image=nodejs22 --run-upload --region=us-east1 --allow-unauthenticated
   ```
 - **Vercel / Netlify / Render / Firebase Hosting**: hubungkan langsung repositori GitHub `raynaldofr/virtuoso-piano-studio`, jalankan build `npm run build` dengan output directory `dist`.
+
+---
+
+## Aplikasi Android & Langganan PRO
+
+Lihat [docs/aplikasi-android.md](docs/aplikasi-android.md) untuk build APK, login Google di aplikasi, dan pembayaran QRIS.

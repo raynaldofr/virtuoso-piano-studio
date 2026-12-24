@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ExternalLink, X } from 'lucide-react';
+import { App as NativeApp } from '@capacitor/app';
+import { Crown, ExternalLink, X } from 'lucide-react';
 import { AppTab, Lesson } from './types/music';
 import { ALL_PLAYABLE_LESSONS } from './data/curriculum';
 import { isLessonUnlockedInPath } from './data/masterySystem';
@@ -19,6 +20,10 @@ import { FirebaseSetupModal } from './components/FirebaseSetupModal';
 import { PwaInstallModal } from './components/PwaInstallModal';
 import { AuthModal } from './components/AuthModal';
 import { NoteCatcherGame } from './components/NoteCatcherGame';
+import { LoginGate } from './components/LoginGate';
+import { ProPaywall, formatDate } from './components/ProPaywall';
+import { isNativeApp, isProGateEnabled, isTrialBuild } from './pro/config';
+import { usePro } from './pro/usePro';
 
 const AppShell: React.FC = () => {
   const {
@@ -31,6 +36,7 @@ const AppShell: React.FC = () => {
     adminPinAccounts,
     isGuest,
     guestName,
+    authLoading,
     audienceMode,
     setAudienceMode,
     profile,
@@ -66,6 +72,29 @@ const AppShell: React.FC = () => {
   const [miniGameOpen, setMiniGameOpen] = useState<boolean>(false);
   const [calibrationOpen, setCalibrationOpen] = useState<boolean>(false);
   const [installOpen, setInstallOpen] = useState<boolean>(false);
+  const [paywallOpen, setPaywallOpen] = useState<boolean>(false);
+
+  // Installed app: Google account required (trial builds also accept a guest).
+  const hasAccess = !isProGateEnabled || Boolean(user) || (isTrialBuild && isGuest);
+  const pro = usePro(user, {
+    alwaysPro: isSuperAdmin,
+    countingTime: hasAccess && !paywallOpen,
+  });
+  const locked = isProGateEnabled && hasAccess && !pro.isPro && pro.freeSecondsLeft === 0;
+
+  // Android back button: leave the lesson or game first, then send the app to the background.
+  useEffect(() => {
+    if (!isNativeApp) return;
+    const listener = NativeApp.addListener('backButton', () => {
+      if (paywallOpen) setPaywallOpen(false);
+      else if (miniGameOpen) setMiniGameOpen(false);
+      else if (activeLesson) {
+        setActiveLesson(null);
+        setLaunchOpts(undefined);
+      } else void NativeApp.minimizeApp();
+    });
+    return () => void listener.then((l) => l.remove());
+  }, [activeLesson, miniGameOpen, paywallOpen]);
 
   // If Super Admin logs out while viewing Admin tab, return cleanly to Kurikulum
   useEffect(() => {
@@ -93,6 +122,31 @@ const AppShell: React.FC = () => {
     setLaunchOpts(opts);
     setActiveLesson(lesson);
   };
+
+  if (isProGateEnabled && !hasAccess) {
+    if (authLoading) return null;
+    return (
+      <LoginGate
+        error={signInBanner?.message ?? null}
+        onLoginGoogle={() => loginWithGoogle()}
+        onTryWithoutLogin={() => loginAsGuest()}
+      />
+    );
+  }
+
+  const paywall = (
+    <ProPaywall
+      pro={pro}
+      signedIn={Boolean(user)}
+      locked={locked}
+      onClose={() => setPaywallOpen(false)}
+      onSignIn={() => void loginWithGoogle()}
+      onLogout={() => void logout()}
+    />
+  );
+
+  // Unmounting the rest of the app also stops the microphone and any playing notes.
+  if (locked) return paywall;
 
   return (
     <div className="app-shell" data-theme={audienceMode}>
@@ -193,6 +247,21 @@ const AppShell: React.FC = () => {
             />
           )}
 
+          {activeTab === 'profile' && isProGateEnabled && !isSuperAdmin && (
+            <div className="alert-banner pro-plan-row">
+              <span>
+                {pro.isPro ? `Paket PRO, berlaku sampai ${formatDate(pro.proUntil)}` : 'Paket FREE'}
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setPaywallOpen(true)}
+              >
+                {pro.isPro ? 'Perpanjang' : 'Lihat PRO'}
+              </button>
+            </div>
+          )}
+
           {activeTab === 'profile' && (
             <ProfileView
               audienceMode={audienceMode}
@@ -263,9 +332,29 @@ const AppShell: React.FC = () => {
         />
       )}
 
+      {isProGateEnabled && !pro.isPro && (
+        <button
+          type="button"
+          id="pro-pill"
+          className="pro-pill"
+          onClick={() => setPaywallOpen(true)}
+          aria-label="Sisa waktu gratis, lihat PRO"
+        >
+          <Crown size={16} />
+          <span className="mono">
+            {Math.floor(pro.freeSecondsLeft / 60)}:
+            {String(pro.freeSecondsLeft % 60).padStart(2, '0')}
+          </span>
+          <span>PRO</span>
+        </button>
+      )}
+
       {/* Modals */}
+      {paywallOpen && paywall}
+
       <AuthModal
         open={authModalOpen}
+        googleOnly={isProGateEnabled}
         audienceMode={audienceMode}
         onChangeAudienceMode={setAudienceMode}
         onLoginGoogle={async (preferredMode) => {

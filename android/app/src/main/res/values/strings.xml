@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Virtuoso Piano</string>
+    <string name="title_activity_main">Virtuoso Piano</string>
+    <string name="package_name">com.raynaldofr.virtuosopiano</string>
+    <string name="custom_url_scheme">com.raynaldofr.virtuosopiano</string>
+</resources>

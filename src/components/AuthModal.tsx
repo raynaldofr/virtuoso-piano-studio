@@ -25,6 +25,8 @@ import { MiloCatMascot } from './KidsMascot';
 interface AuthModalProps {
   open: boolean;
   audienceMode: AudienceMode;
+  /** Hides Nama + PIN and guest access (installed app). */
+  googleOnly: boolean;
   onChangeAudienceMode: (mode: AudienceMode) => void;
   onLoginGoogle: (preferredMode?: AudienceMode) => Promise<void>;
   onRegisterPin: (
@@ -47,6 +49,7 @@ type PinMode = 'login' | 'register';
 export const AuthModal: React.FC<AuthModalProps> = ({
   open,
   audienceMode,
+  googleOnly,
   onChangeAudienceMode,
   onLoginGoogle,
   onRegisterPin,
@@ -54,7 +57,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onLoginGuest,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<ModalTab>('pin');
+  const [activeTab, setActiveTab] = useState<ModalTab>(googleOnly ? 'google' : 'pin');
   const [pinMode, setPinMode] = useState<PinMode>('login');
   const [selectedAudience, setSelectedAudience] = useState<AudienceMode>(audienceMode);
 
@@ -262,6 +265,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         </div>
 
         {/* 3-Tab Auth Mode Switcher */}
+        {!googleOnly && (
         <div className="auth-tab-strip" role="tablist" aria-label="Metode masuk">
           <button
             type="button"
@@ -300,6 +304,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <span>Tamu Lokal</span>
           </button>
         </div>
+        )}
 
         {/* TAB 1: Nama + PIN (Tanpa Gmail — Cloud Tersimpan, Approval Super Admin) */}
         {activeTab === 'pin' && (

@@ -9,16 +9,24 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 8080",
     "start": "node server.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "android:sync": "npm run build && cap sync android",
+    "android:sync:trial": "VITE_TRIAL_BUILD=on npm run android:sync",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleRelease"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
     "express": "^4.21.2",
     "firebase": "^11.3.1",
+    "firebase-admin": "^14.7.0",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@types/express": "^5.0.0",
     "@types/node": "^22.13.4",
     "@types/react": "^19.0.10",
