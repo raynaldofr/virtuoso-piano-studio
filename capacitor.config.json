@@ -1,0 +1,12 @@
+{
+  "appId": "com.raynaldofr.virtuosopiano",
+  "appName": "Virtuoso Piano",
+  "webDir": "dist",
+  "backgroundColor": "#191614",
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable",
+      "style": "DARK"
+    }
+  }
+}

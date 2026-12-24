@@ -1,7 +1,18 @@
 import { FirebaseApp, initializeApp } from 'firebase/app';
-import { Auth, GoogleAuthProvider, getAuth, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  Auth,
+  GoogleAuthProvider,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  signInWithCredential,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
 import { Firestore, getFirestore } from 'firebase/firestore';
 import appletConfig from '../../firebase-applet-config.json';
+import { GOOGLE_WEB_CLIENT_ID, isNativeApp } from '../pro/config';
+import { NativeGoogleSignIn } from '../pro/nativePlugins';
 
 interface FirebaseResolvedConfig {
   apiKey: string;
@@ -45,7 +56,10 @@ if (isFirebaseConfigured) {
     messagingSenderId: resolvedConfig.messagingSenderId,
     appId: resolvedConfig.appId,
   });
-  authInstance = getAuth(app);
+  // The app signs in natively, so it must not load the popup helper (it needs authDomain cookies).
+  authInstance = isNativeApp
+    ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
+    : getAuth(app);
   dbInstance =
     resolvedConfig.firestoreDatabaseId && resolvedConfig.firestoreDatabaseId !== '(default)'
       ? getFirestore(app, resolvedConfig.firestoreDatabaseId)
@@ -127,6 +141,26 @@ export interface SignInOutcome {
   errorMessage?: string;
 }
 
+/** Android: Google blocks OAuth popups inside WebViews, so use the system account picker. */
+async function signInWithNativeGoogle(firebaseAuth: Auth): Promise<SignInOutcome> {
+  try {
+    const { idToken } = await NativeGoogleSignIn.signIn({ webClientId: GOOGLE_WEB_CLIENT_ID });
+    await signInWithCredential(firebaseAuth, GoogleAuthProvider.credential(idToken));
+    return { ok: true };
+  } catch (err: unknown) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === 'CANCELLED') return { ok: false };
+    console.error('Native Google sign-in failed:', err);
+    return {
+      ok: false,
+      errorMessage:
+        code === 'NO_CREDENTIAL'
+          ? 'Tidak ada akun Google yang bisa dipakai. Tambahkan akun Google di pengaturan HP lalu coba lagi.'
+          : 'Login Google gagal. Periksa internet lalu coba lagi.',
+    };
+  }
+}
+
 /**
  * Signs in with Google via signInWithPopup (never signInWithRedirect).
  * Includes 127.0.0.1 -> localhost normalization and embedded webview fallback detection.
@@ -138,6 +172,8 @@ export async function signInWithGoogle(): Promise<SignInOutcome> {
       errorMessage: 'Konfigurasi Firebase belum terhubung.',
     };
   }
+
+  if (isNativeApp) return signInWithNativeGoogle(auth);
 
   // Firebase Auth pre-authorizes localhost, not 127.0.0.1
   const currentUrl = new URL(window.location.href);
@@ -187,5 +223,6 @@ export async function signInWithGoogle(): Promise<SignInOutcome> {
 
 export async function signOutGoogle(): Promise<void> {
   if (!auth) return;
+  if (isNativeApp) await NativeGoogleSignIn.signOut();
   await signOut(auth);
 }

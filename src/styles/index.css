@@ -3423,3 +3423,167 @@ button {
   font-size: 0.72rem;
   color: var(--ink-muted);
 }
+
+/* ------------------------------------------------------------------ */
+/* Installed app: login gate, free timer, PRO paywall                  */
+/* ------------------------------------------------------------------ */
+.login-gate {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+}
+
+.login-gate img {
+  border-radius: 24px;
+}
+
+.login-gate h1 {
+  margin: 0;
+  font-family: var(--font-display);
+}
+
+.login-gate p {
+  margin: 0 0 10px;
+  max-width: 340px;
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
+.login-gate .btn {
+  width: 100%;
+  max-width: 320px;
+}
+
+.pro-pill {
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: #1a1714;
+  color: #faf7f0;
+  font: 600 0.85rem var(--font-sans);
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+}
+
+.pro-pill .mono {
+  color: #f0b955;
+}
+
+.pro-card {
+  max-width: 520px;
+}
+
+.pro-note,
+.pro-price {
+  margin: 0 0 14px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.pro-price strong {
+  color: var(--ink-primary);
+  font-size: 1.25rem;
+}
+
+.pro-price-label,
+.pro-promo-ok {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.pro-price-label {
+  color: var(--accent-brass);
+}
+
+.pro-promo-ok {
+  color: var(--hand-right);
+}
+
+.pro-code {
+  margin-top: 16px;
+  font-size: 0.86rem;
+}
+
+.pro-code div {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pro-code input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pro-table {
+  width: 100%;
+  margin-bottom: 16px;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.pro-table th,
+.pro-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: center;
+}
+
+.pro-table th:first-child {
+  text-align: left;
+  font-weight: 500;
+}
+
+.pro-table .pro-col {
+  background: var(--accent-brass-soft);
+  font-weight: 700;
+}
+
+.pro-table .pro-row-main th,
+.pro-table .pro-row-main td {
+  font-weight: 700;
+}
+
+.pro-table svg {
+  vertical-align: middle;
+  color: var(--hand-right);
+}
+
+.pro-cta {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.pro-qr {
+  text-align: center;
+  line-height: 1.5;
+}
+
+.pro-qr img {
+  display: block;
+  margin: 14px auto;
+  border-radius: var(--radius-sm);
+  background: #fff;
+}
+
+.pro-plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}

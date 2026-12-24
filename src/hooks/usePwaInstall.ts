@@ -1,3 +1,4 @@
+import { isNativeApp } from '../pro/config';
 import { useCallback, useEffect, useState } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -11,6 +12,11 @@ export function usePwaInstall() {
   const [isIos, setIsIos] = useState<boolean>(false);
 
   useEffect(() => {
+    if (isNativeApp) {
+      setIsInstalled(true);
+      return;
+    }
+
     const standalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;

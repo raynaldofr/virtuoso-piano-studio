@@ -29,6 +29,7 @@ interface TopNavProps {
   guestName: string;
   profile: UserProfile | null;
   isInstalled: boolean;
+  isPro: boolean;
   onOpenAuthModal: () => void;
   onOpenCalibration: () => void;
   onOpenInstall: () => void;
@@ -47,6 +48,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   guestName,
   profile,
   isInstalled,
+  isPro,
   onOpenAuthModal,
   onOpenCalibration,
   onOpenInstall,
@@ -69,8 +71,8 @@ export const TopNav: React.FC<TopNavProps> = ({
           onClick={() => onSelectTab('journey')}
         >
           <img
-            src="/icons/icon-192.png"
-            alt="Virtuoso Piano Studio"
+            src={isPro ? '/icons/icon-pro-192.png' : '/icons/icon-192.png'}
+            alt={isPro ? 'Virtuoso Piano PRO' : 'Virtuoso Piano Studio'}
             className="brand-icon"
           />
           <div>
