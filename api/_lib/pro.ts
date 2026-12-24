@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
+import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
 
 /*
  * PRO subscriptions paid with Midtrans QRIS.
@@ -28,6 +28,8 @@ const MIDTRANS_BASE =
   (process.env.MIDTRANS_PRODUCTION === 'true'
     ? 'https://api.midtrans.com'
     : 'https://api.sandbox.midtrans.com');
+
+const IDENTITY_BASE = process.env.IDENTITY_BASE_URL || 'https://identitytoolkit.googleapis.com';
 
 const isConfigured = Boolean(
   process.env.FIREBASE_SERVICE_ACCOUNT && process.env.MIDTRANS_SERVER_KEY
@@ -69,11 +71,17 @@ const subscriptions = () => getFirestore(adminApp()).collection('pianoProSubscri
 async function requireUid(req: IncomingMessage): Promise<string> {
   const token = req.headers.authorization?.replace(/^Bearer /, '');
   if (!token) throw new HttpError(401, 'Silakan masuk dengan Google dulu.');
-  try {
-    return (await getAuth(adminApp()).verifyIdToken(token)).uid;
-  } catch {
-    throw new HttpError(401, 'Sesi login berakhir. Silakan masuk lagi.');
-  }
+  // Firebase checks the token. firebase-admin/auth would do it too, but it crashes on Vercel.
+  const res = await fetch(`${IDENTITY_BASE}/v1/accounts:lookup?key=${firebaseConfig.apiKey}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken: token }),
+  });
+  if (res.status >= 500) throw new Error(`Token lookup failed: ${res.status}`);
+  const body = (await res.json()) as { users?: { localId: string }[] };
+  const uid = body.users?.[0]?.localId;
+  if (!uid) throw new HttpError(401, 'Sesi login berakhir. Silakan masuk lagi.');
+  return uid;
 }
 
 async function midtrans(path: string, body?: unknown): Promise<Record<string, unknown>> {
