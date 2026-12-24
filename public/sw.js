@@ -1,10 +1,11 @@
-const CACHE_NAME = 'virtuoso-piano-v5';
+const CACHE_NAME = 'virtuoso-piano-v6';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-pro-192.png',
   '/icons/apple-touch-icon.png',
   '/icons/favicon.png',
 ];
@@ -35,6 +36,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Payment and subscription status must always come from the server
+  if (url.pathname.startsWith('/api/')) return;
 
   // Network-first for HTML navigation so deployments update cleanly
   if (request.mode === 'navigate') {

@@ -22,7 +22,8 @@ import { AuthModal } from './components/AuthModal';
 import { NoteCatcherGame } from './components/NoteCatcherGame';
 import { LoginGate } from './components/LoginGate';
 import { ProPaywall, formatDate } from './components/ProPaywall';
-import { isNativeApp, isProGateEnabled, isTrialBuild } from './pro/config';
+import { isNativeApp, isTrialBuild } from './pro/config';
+import { NativeAppIcon } from './pro/nativePlugins';
 import { usePro } from './pro/usePro';
 
 const AppShell: React.FC = () => {
@@ -74,13 +75,22 @@ const AppShell: React.FC = () => {
   const [installOpen, setInstallOpen] = useState<boolean>(false);
   const [paywallOpen, setPaywallOpen] = useState<boolean>(false);
 
-  // Installed app: Google account required (trial builds also accept a guest).
-  const hasAccess = !isProGateEnabled || Boolean(user) || (isTrialBuild && isGuest);
+  // Android app: Google account required (trial builds also accept a guest).
+  const hasAccess = !isNativeApp || Boolean(user) || (isTrialBuild && isGuest);
   const pro = usePro(user, {
     alwaysPro: isSuperAdmin,
-    countingTime: hasAccess && !paywallOpen,
+    countingTime: hasAccess && !authLoading && !paywallOpen,
   });
-  const locked = isProGateEnabled && hasAccess && !pro.isPro && pro.freeSecondsLeft === 0;
+  const locked =
+    pro.gateActive && hasAccess && !authLoading && !pro.isPro && pro.freeSecondsLeft === 0;
+
+  const showProIcon = pro.gateActive && pro.isPro;
+  useEffect(() => {
+    if (!isNativeApp || authLoading) return;
+    NativeAppIcon.setPro({ pro: showProIcon }).catch((err) =>
+      console.warn('Could not change the app icon:', err)
+    );
+  }, [authLoading, showProIcon]);
 
   // Android back button: leave the lesson or game first, then send the app to the background.
   useEffect(() => {
@@ -123,7 +133,7 @@ const AppShell: React.FC = () => {
     setActiveLesson(lesson);
   };
 
-  if (isProGateEnabled && !hasAccess) {
+  if (!hasAccess) {
     if (authLoading) return null;
     return (
       <LoginGate
@@ -139,6 +149,7 @@ const AppShell: React.FC = () => {
       pro={pro}
       signedIn={Boolean(user)}
       locked={locked}
+      signInError={signInBanner?.message ?? null}
       onClose={() => setPaywallOpen(false)}
       onSignIn={() => void loginWithGoogle()}
       onLogout={() => void logout()}
@@ -166,6 +177,7 @@ const AppShell: React.FC = () => {
           guestName={guestName}
           profile={profile}
           isInstalled={pwa.isInstalled}
+          isPro={showProIcon}
           onOpenAuthModal={() => setAuthModalOpen(true)}
           onOpenCalibration={() => setCalibrationOpen(true)}
           onOpenInstall={() => setInstallOpen(true)}
@@ -247,7 +259,7 @@ const AppShell: React.FC = () => {
             />
           )}
 
-          {activeTab === 'profile' && isProGateEnabled && !isSuperAdmin && (
+          {activeTab === 'profile' && pro.gateActive && !isSuperAdmin && (
             <div className="alert-banner pro-plan-row">
               <span>
                 {pro.isPro ? `Paket PRO, berlaku sampai ${formatDate(pro.proUntil)}` : 'Paket FREE'}
@@ -332,7 +344,7 @@ const AppShell: React.FC = () => {
         />
       )}
 
-      {isProGateEnabled && !pro.isPro && (
+      {pro.gateActive && !pro.isPro && (
         <button
           type="button"
           id="pro-pill"
@@ -354,7 +366,7 @@ const AppShell: React.FC = () => {
 
       <AuthModal
         open={authModalOpen}
-        googleOnly={isProGateEnabled}
+        googleOnly={isNativeApp}
         audienceMode={audienceMode}
         onChangeAudienceMode={setAudienceMode}
         onLoginGoogle={async (preferredMode) => {

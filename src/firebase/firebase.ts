@@ -12,7 +12,7 @@ import {
 import { Firestore, getFirestore } from 'firebase/firestore';
 import appletConfig from '../../firebase-applet-config.json';
 import { GOOGLE_WEB_CLIENT_ID, isNativeApp } from '../pro/config';
-import { NativeGoogleSignIn } from '../pro/nativeGoogle';
+import { NativeGoogleSignIn } from '../pro/nativePlugins';
 
 interface FirebaseResolvedConfig {
   apiKey: string;

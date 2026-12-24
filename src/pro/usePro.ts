@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
-import { FREE_SECONDS_PER_DAY, PRO_API_BASE, isProGateEnabled } from './config';
+import { FREE_SECONDS_PER_DAY, PRO_API_BASE, isNativeApp } from './config';
 
 const USAGE_KEY = 'virtuoso_piano_free_usage_v1';
 const PRO_CACHE_KEY = 'virtuoso_piano_pro_cache_v1';
@@ -16,12 +16,17 @@ export interface PendingPayment {
 interface ProStatus {
   configured: boolean;
   proUntil: number;
+  normalPriceIdr: number;
   priceIdr: number;
+  saleEnds: string | null;
+  promoApplied: boolean;
   durationDays: number;
   pending: PendingPayment | null;
 }
 
 export interface ProState {
+  /** Whether the FREE limit applies here. */
+  gateActive: boolean;
   isPro: boolean;
   proUntil: number;
   freeSecondsLeft: number;
@@ -29,6 +34,7 @@ export interface ProState {
   busy: boolean;
   error: string | null;
   startPayment: () => Promise<void>;
+  redeemCode: (code: string) => Promise<void>;
 }
 
 function localDate(): string {
@@ -71,11 +77,20 @@ function writeCachedProUntil(uid: string, proUntil: number): void {
   }
 }
 
-async function callProApi(user: User, path: string, method: 'GET' | 'POST'): Promise<ProStatus> {
-  const token = await user.getIdToken();
+async function callProApi(
+  user: User | null,
+  path: string,
+  method: 'GET' | 'POST',
+  data?: unknown
+): Promise<ProStatus> {
+  const headers: Record<string, string> = user
+    ? { Authorization: `Bearer ${await user.getIdToken()}` }
+    : {};
+  if (data) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${PRO_API_BASE}/api/pro/${path}`, {
     method,
-    headers: { Authorization: `Bearer ${token}` },
+    headers,
+    body: data ? JSON.stringify(data) : undefined,
   });
   const body = await res.json();
   if (!res.ok) throw new Error(body.error || 'Server pembayaran sedang bermasalah.');
@@ -87,6 +102,9 @@ export function usePro(
   options: { alwaysPro: boolean; countingTime: boolean }
 ): ProState {
   const { alwaysPro, countingTime } = options;
+  // The Android app is always limited. The website (and its iPhone home-screen app) is limited
+  // only once payments work, so nobody gets locked out without a way to subscribe.
+  const [gateActive, setGateActive] = useState(isNativeApp);
   const [now, setNow] = useState(() => Date.now());
   const [used, setUsed] = useState(readUsedSeconds);
   const [status, setStatus] = useState<ProStatus | null>(null);
@@ -94,10 +112,11 @@ export function usePro(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const applyStatus = useCallback((uid: string, next: ProStatus) => {
+  const applyStatus = useCallback((uid: string | null, next: ProStatus) => {
     setStatus(next);
+    if (next.configured) setGateActive(true);
     // An unconfigured server knows nothing about subscriptions, so keep the cache.
-    if (next.configured) {
+    if (next.configured && uid) {
       writeCachedProUntil(uid, next.proUntil);
       setCachedProUntil(next.proUntil);
     }
@@ -117,13 +136,12 @@ export function usePro(
   // Check on sign-in and whenever the app returns to the foreground (e.g. back from an
   // e-wallet), and keep checking while a QR code is waiting to be paid.
   useEffect(() => {
-    if (!isProGateEnabled || !user) return;
     let active = true;
     const refresh = async () => {
       if (document.hidden) return;
       try {
         const next = await callProApi(user, 'status', 'GET');
-        if (active) applyStatus(user.uid, next);
+        if (active) applyStatus(user?.uid ?? null, next);
       } catch (err) {
         console.warn('PRO status check failed:', err);
       }
@@ -139,7 +157,7 @@ export function usePro(
   }, [applyStatus, user, waitingForPayment]);
 
   useEffect(() => {
-    if (!isProGateEnabled) return;
+    if (!gateActive) return;
     const timer = window.setInterval(() => {
       setNow(Date.now());
       if (countingTime && !isPro && !document.hidden) {
@@ -148,21 +166,21 @@ export function usePro(
       setUsed(readUsedSeconds());
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [countingTime, isPro]);
+  }, [countingTime, gateActive, isPro]);
 
-  const startPayment = useCallback(async () => {
+  const post = useCallback(async (path: string, data?: unknown) => {
     if (!user) return;
     setBusy(true);
     setError(null);
     try {
-      applyStatus(user.uid, await callProApi(user, 'checkout', 'POST'));
+      applyStatus(user.uid, await callProApi(user, path, 'POST', data));
     } catch (err) {
       setError(
         err instanceof TypeError
           ? 'Tidak bisa terhubung. Periksa internet lalu coba lagi.'
           : err instanceof Error
             ? err.message
-            : 'Pembayaran belum bisa dibuat.'
+            : 'Permintaan gagal. Coba lagi.'
       );
     } finally {
       setBusy(false);
@@ -170,12 +188,14 @@ export function usePro(
   }, [applyStatus, user]);
 
   return {
+    gateActive,
     isPro,
     proUntil,
     freeSecondsLeft: Math.max(0, FREE_SECONDS_PER_DAY - used),
     status: status ? { ...status, pending } : null,
     busy,
     error,
-    startPayment,
+    startPayment: () => post('checkout'),
+    redeemCode: (code) => post('code', { code }),
   };
 }

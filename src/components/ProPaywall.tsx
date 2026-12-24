@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Check, Crown, X } from 'lucide-react';
 import { FREE_SECONDS_PER_DAY } from '../pro/config';
 import { ProState } from '../pro/usePro';
@@ -25,6 +25,7 @@ interface ProPaywallProps {
   signedIn: boolean;
   /** true when today's free time is used up: the paywall can't be dismissed. */
   locked: boolean;
+  signInError: string | null;
   onClose: () => void;
   onSignIn: () => void;
   onLogout: () => void;
@@ -34,11 +35,14 @@ export const ProPaywall: React.FC<ProPaywallProps> = ({
   pro,
   signedIn,
   locked,
+  signInError,
   onClose,
   onSignIn,
   onLogout,
 }) => {
-  const { status, busy, error, isPro } = pro;
+  const [code, setCode] = useState('');
+  const { status, busy, isPro } = pro;
+  const error = pro.error ?? (signedIn ? null : signInError);
   const pending = status?.pending ?? null;
 
   return (
@@ -118,8 +122,22 @@ export const ProPaywall: React.FC<ProPaywallProps> = ({
 
             {status && (
               <p className="pro-price">
+                {status.priceIdr < status.normalPriceIdr && (
+                  <>
+                    <span className="pro-price-label">
+                      Harga promo
+                      {status.saleEnds &&
+                        !status.promoApplied &&
+                        ` sampai ${formatDate(Date.parse(status.saleEnds))}`}
+                    </span>
+                    <s aria-label={`Harga normal ${rupiah(status.normalPriceIdr)}`}>
+                      {rupiah(status.normalPriceIdr)}
+                    </s>{' '}
+                  </>
+                )}
                 <strong>{rupiah(status.priceIdr)}</strong> untuk {status.durationDays} hari. Tidak
                 ada tagihan otomatis; perpanjang kapan saja.
+                {status.promoApplied && <span className="pro-promo-ok">Kode promo aktif</span>}
               </p>
             )}
 
@@ -148,6 +166,37 @@ export const ProPaywall: React.FC<ProPaywallProps> = ({
                   {busy ? 'Membuat kode QRIS...' : isPro ? 'Perpanjang dengan QRIS' : 'Bayar dengan QRIS'}
                 </span>
               </button>
+            )}
+
+            {signedIn && status?.configured && (
+              <form
+                className="pro-code"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void pro.redeemCode(code);
+                }}
+              >
+                <label htmlFor="pro-code-input">Punya kode promo?</label>
+                <div>
+                  <input
+                    id="pro-code-input"
+                    className="search-input"
+                    value={code}
+                    maxLength={60}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    onChange={(e) => setCode(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-secondary"
+                    disabled={busy || !code.trim()}
+                  >
+                    Pakai
+                  </button>
+                </div>
+              </form>
             )}
           </>
         )}

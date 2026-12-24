@@ -1,7 +1,12 @@
-# Aplikasi Android, batas FREE, dan langganan PRO
+# Aplikasi Android dan iPhone, batas FREE, dan langganan PRO
 
 Aplikasi Android dibungkus dengan [Capacitor](https://capacitorjs.com) dari kode web yang sama.
-Batas FREE/PRO berlaku di aplikasi. Website tetap terbuka penuh kecuali di-build dengan `VITE_PRO_GATE=on`.
+Untuk iPhone, website dipasang sebagai web app: buka di Safari, ketuk Bagikan > **Add to Home Screen**.
+App Store tidak dipakai karena aturan 3.1.1 melarang QRIS untuk membuka fitur digital.
+
+Aplikasi Android selalu dibatasi FREE/PRO. Website dan web app iPhone baru dibatasi setelah Midtrans
+terpasang di Vercel (langkah 2), supaya tidak ada yang terkunci tanpa bisa membayar. Di website, login
+Nama + PIN dan Tamu tetap ada dengan batas yang sama; berlangganan PRO memakai akun Google.
 
 ## Yang perlu disiapkan pemilik aplikasi
 
@@ -28,7 +33,11 @@ SHA-1 dari Play Console > App integrity, karena Google menandatangani ulang apli
 | `FIREBASE_SERVICE_ACCOUNT` | seluruh isi file JSON dari langkah 3 |
 | `MIDTRANS_SERVER_KEY` | Server Key dari Midtrans |
 | `MIDTRANS_PRODUCTION` | `true` untuk pembayaran sungguhan, `false` untuk sandbox |
-| `PRO_PRICE_IDR` | harga per 30 hari, misalnya `49000` |
+| `PRO_PROMO_CODE` | kode promo untuk harga Rp49.000 |
+| `PRO_ADMIN_CODE` | kode rahasia yang membuka PRO tanpa bayar selama 365 hari |
+
+Pasang kunci sandbox hanya di environment **Preview**, bukan Production, karena batas FREE di website
+langsung aktif begitu kedua kunci terisi.
 
 Server Key dan service account adalah rahasia: simpan hanya di Vercel.
 
@@ -44,7 +53,9 @@ QRIS tidak bisa menarik biaya otomatis tiap bulan, jadi pelanggan memindai kode 
 ## Mengubah pengaturan
 
 - Batas gratis: `FREE_SECONDS_PER_DAY` di `src/pro/config.ts` (dihitung per HP, reset tiap hari).
-- Harga: `PRO_PRICE_IDR` di Vercel.
+- Harga (coret, jual, promo): `PRICE` di `api/_lib/pro.ts`.
+- Akhir masa promo: `SALE_ENDS` di file yang sama. Setelah tanggal itu PRO memakai harga normal.
+- Kode: ganti di Vercel lalu deploy ulang. Jangan ditulis di repo, karena repo ini publik.
 
 ## Build APK
 

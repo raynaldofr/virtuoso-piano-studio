@@ -9,19 +9,35 @@ import firebaseConfig from '../../firebase-applet-config.json' with { type: 'jso
  *
  * Firestore (server only: firestore.rules denies clients both collections):
  *   pianoProOrders/{orderId}       { uid, amount, status, qrUrl, createdAt, expiresAt }
- *   pianoProSubscriptions/{uid}    { proUntil, lastOrderId }
+ *   pianoProSubscriptions/{uid}    { proUntil, lastOrderId, promo, codeFails }
  *
  * Environment variables (Vercel > Settings > Environment Variables):
  *   FIREBASE_SERVICE_ACCOUNT  service account JSON
  *   MIDTRANS_SERVER_KEY       server key from the Midtrans dashboard
  *   MIDTRANS_PRODUCTION       "true" to take real payments (default: sandbox)
- *   PRO_PRICE_IDR             price in rupiah (default 49000)
+ *   PRO_PROMO_CODE            code that lowers the price to PRICE.promo
+ *   PRO_ADMIN_CODE            code that unlocks PRO without paying
+ * The repository is public, so the codes must never be written in it.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const QR_MINUTES = 15;
 const DURATION_DAYS = 30;
-const PRICE_IDR = Number(process.env.PRO_PRICE_IDR) || 49000;
+
+/** Rupiah per DURATION_DAYS: normal price, price during the promo period, price with the promo code. */
+const PRICE = { normal: 300000, sale: 99000, promo: 49000 };
+
+/**
+ * End of the promo period, e.g. '2027-03-31T23:59:59+07:00'. After it PRO costs PRICE.normal and
+ * nothing is crossed out. null: no end date set yet.
+ */
+const SALE_ENDS: string | null = null;
+
+/** PRO length granted by the admin code. */
+const ADMIN_CODE_DAYS = 365;
+
+/** Wrong codes allowed per account per hour, so codes can't be guessed by trying. */
+const MAX_CODE_FAILS = 5;
 
 const MIDTRANS_BASE =
   process.env.MIDTRANS_BASE_URL ||
@@ -45,8 +61,10 @@ interface Order {
 }
 
 interface Subscription {
-  proUntil: number;
-  lastOrderId: string;
+  proUntil?: number;
+  lastOrderId?: string;
+  promo?: boolean;
+  codeFails?: number[];
 }
 
 export class HttpError extends Error {
@@ -126,10 +144,27 @@ export async function settleOrder(orderId: string): Promise<void> {
   }
 }
 
+const priceFor = (sub?: Subscription) => {
+  if (sub?.promo) return PRICE.promo;
+  const saleOver = SALE_ENDS !== null && Date.now() > Date.parse(SALE_ENDS);
+  return saleOver ? PRICE.normal : PRICE.sale;
+};
+
+const statusBody = (sub?: Subscription) => ({
+  configured: isConfigured,
+  proUntil: sub?.proUntil ?? 0,
+  normalPriceIdr: PRICE.normal,
+  priceIdr: priceFor(sub),
+  saleEnds: SALE_ENDS,
+  promoApplied: Boolean(sub?.promo),
+  durationDays: DURATION_DAYS,
+  pending: null as null | { orderId: string; qrUrl: string; amount: number; expiresAt: number },
+});
+
 export async function getStatus(uid: string) {
   const subRef = subscriptions().doc(uid);
   let sub = (await subRef.get()).data() as Subscription | undefined;
-  let pending = null;
+  let pending = statusBody().pending;
 
   if (sub?.lastOrderId) {
     const orderRef = orders().doc(sub.lastOrderId);
@@ -142,7 +177,7 @@ export async function getStatus(uid: string) {
     }
     if (order?.status === 'pending' && order.expiresAt > Date.now()) {
       pending = {
-        orderId: sub.lastOrderId,
+        orderId: sub?.lastOrderId ?? '',
         qrUrl: order.qrUrl,
         amount: order.amount,
         expiresAt: order.expiresAt,
@@ -150,25 +185,51 @@ export async function getStatus(uid: string) {
     }
   }
 
-  return {
-    configured: true,
-    proUntil: sub?.proUntil ?? 0,
-    priceIdr: PRICE_IDR,
-    durationDays: DURATION_DAYS,
-    pending,
-  };
+  return { ...statusBody(sub), pending };
+}
+
+/** Promo code: lower price from now on, renewals included. Admin code: PRO without paying. */
+export async function redeemCode(uid: string, body: unknown) {
+  const input = (body as { code?: unknown } | undefined)?.code;
+  const code = typeof input === 'string' ? input.trim() : '';
+  const subRef = subscriptions().doc(uid);
+
+  const accepted = await getFirestore(adminApp()).runTransaction(async (tx) => {
+    const sub = (await tx.get(subRef)).data() as Subscription | undefined;
+    const hourAgo = Date.now() - 60 * 60 * 1000;
+    const fails = (sub?.codeFails ?? []).filter((at) => at > hourAgo);
+    if (fails.length >= MAX_CODE_FAILS) {
+      throw new HttpError(429, 'Terlalu banyak kode salah. Coba lagi satu jam lagi.');
+    }
+    if (code && code === process.env.PRO_ADMIN_CODE) {
+      const proUntil = Math.max(sub?.proUntil ?? 0, Date.now() + ADMIN_CODE_DAYS * DAY_MS);
+      tx.set(subRef, { proUntil, adminCodeAt: Date.now() }, { merge: true });
+      return true;
+    }
+    if (code && code.toLowerCase() === process.env.PRO_PROMO_CODE?.toLowerCase()) {
+      // Drop the QR code made at the old price; it still counts if it was already paid.
+      tx.set(subRef, { promo: true, lastOrderId: '' }, { merge: true });
+      return true;
+    }
+    tx.set(subRef, { codeFails: [...fails, Date.now()] }, { merge: true });
+    return false;
+  });
+
+  if (!accepted) throw new HttpError(400, 'Kode tidak dikenal. Periksa lagi penulisannya.');
+  return getStatus(uid);
 }
 
 export async function createCheckout(uid: string) {
   const current = await getStatus(uid);
   if (current.pending) return current;
 
+  const amount = current.priceIdr;
   const orderId = `piano-${Date.now()}-${randomBytes(4).toString('hex')}`;
   const charge = await midtrans('/v2/charge', {
     payment_type: 'qris',
-    transaction_details: { order_id: orderId, gross_amount: PRICE_IDR },
+    transaction_details: { order_id: orderId, gross_amount: amount },
     item_details: [
-      { id: 'pro-30', price: PRICE_IDR, quantity: 1, name: `Virtuoso Piano PRO ${DURATION_DAYS} hari` },
+      { id: 'pro-30', price: amount, quantity: 1, name: `Virtuoso Piano PRO ${DURATION_DAYS} hari` },
     ],
     custom_expiry: { expiry_duration: QR_MINUTES, unit: 'minute' },
   });
@@ -183,7 +244,7 @@ export async function createCheckout(uid: string) {
   const createdAt = Date.now();
   const order: Order = {
     uid,
-    amount: PRICE_IDR,
+    amount,
     status: 'pending',
     qrUrl,
     createdAt,
@@ -205,28 +266,28 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
 }
 
 /** Wraps a signed-in endpoint. The app calls from https://localhost, hence CORS. */
-export function userEndpoint(method: 'GET' | 'POST', run: (uid: string) => Promise<unknown>) {
-  return async (req: IncomingMessage, res: ServerResponse) => {
+export function userEndpoint(
+  method: 'GET' | 'POST',
+  run: (uid: string, body: unknown) => Promise<unknown>
+) {
+  return async (req: IncomingMessage & { body?: unknown }, res: ServerResponse) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     if (req.method === 'OPTIONS') {
       res.statusCode = 204;
       res.end();
       return;
     }
     if (req.method !== method) return sendJson(res, 405, { error: 'Metode tidak didukung.' });
-    if (!isConfigured) {
-      if (method === 'POST') return sendJson(res, 503, { error: 'Pembayaran belum diaktifkan.' });
-      return sendJson(res, 200, {
-        configured: false,
-        proUntil: 0,
-        priceIdr: PRICE_IDR,
-        durationDays: DURATION_DAYS,
-        pending: null,
-      });
+    if (!isConfigured && method === 'POST') {
+      return sendJson(res, 503, { error: 'Pembayaran belum diaktifkan.' });
+    }
+    // Visitors who aren't signed in still need to know whether PRO is on sale, and its price.
+    if (method === 'GET' && (!isConfigured || !req.headers.authorization)) {
+      return sendJson(res, 200, statusBody());
     }
     try {
-      sendJson(res, 200, await run(await requireUid(req)));
+      sendJson(res, 200, await run(await requireUid(req), req.body));
     } catch (err) {
       if (err instanceof HttpError) return sendJson(res, err.status, { error: err.message });
       console.error('PRO endpoint failed:', err);

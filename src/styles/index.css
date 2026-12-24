@@ -3498,6 +3498,37 @@ button {
   font-size: 1.25rem;
 }
 
+.pro-price-label,
+.pro-promo-ok {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.pro-price-label {
+  color: var(--accent-brass);
+}
+
+.pro-promo-ok {
+  color: var(--hand-right);
+}
+
+.pro-code {
+  margin-top: 16px;
+  font-size: 0.86rem;
+}
+
+.pro-code div {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pro-code input {
+  flex: 1;
+  min-width: 0;
+}
+
 .pro-table {
   width: 100%;
   margin-bottom: 16px;
